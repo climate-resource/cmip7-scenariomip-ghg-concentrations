@@ -12,6 +12,8 @@ Files are paired by filename, so the folder layout inside a bundle does not matt
 from __future__ import annotations
 
 import json
+import re
+import warnings
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -61,6 +63,7 @@ STATUS_STRUCTURE = "structure differs"
 STATUSES = (STATUS_IDENTICAL, STATUS_WITHIN_NOISE, STATUS_ABOVE_NOISE, STATUS_STRUCTURE)
 """All possible statuses of a compared file"""
 
+_VERSION_FOLDER = re.compile(r"v\d{8}")
 _N_DIGITS_YEAR = 4
 _N_DIGITS_YEAR_MONTH = 6
 
@@ -207,6 +210,37 @@ def esgf_ready_root(bundle: Path) -> Path:
     return bundle
 
 
+def bundle_path(run: str | Path) -> Path:
+    """
+    Find a bundle from a run ID or a path
+
+    Parameters
+    ----------
+    run
+        Run ID (folder name in `output-bundles/`) or path to a folder
+
+    Returns
+    -------
+    :
+        Path to the folder
+
+    Raises
+    ------
+    FileNotFoundError
+        No such folder
+    """
+    as_path = Path(run)
+    if as_path.is_dir():
+        return as_path.resolve()
+
+    in_output_bundles = REPO_ROOT / "output-bundles" / str(run)
+    if in_output_bundles.is_dir():
+        return in_output_bundles
+
+    msg = f"Run not found: {str(run)!r} (looked for {as_path.resolve()} and {in_output_bundles})"
+    raise FileNotFoundError(msg)
+
+
 def find_files(bundle: Path) -> dict[str, Path]:
     """
     Find all netCDF files in a bundle
@@ -227,19 +261,43 @@ def find_files(bundle: Path) -> dict[str, Path]:
         The bundle does not exist
 
     ValueError
-        The same filename appears more than once (so pairing by name is ambiguous)
+        The same filename appears more than once
+        and the copies are not just different versions (`vYYYYMMDD` folders) of the same file
+
+    Notes
+    -----
+    If a run is written more than once with the same run ID,
+    the same file can exist in several version folders (e.g. `v20260915` and `v20260917`).
+    As on ESGF, the latest version is used.
+    A warning says how many older copies were ignored.
     """
     if not bundle.exists():
         msg = f"Bundle does not exist: {bundle}"
         raise FileNotFoundError(msg)
 
     out: dict[str, Path] = {}
+    n_superseded = 0
     for fp in sorted(esgf_ready_root(bundle).rglob("*.nc")):
-        if fp.name in out:
-            msg = f"{fp.name} appears more than once in {bundle}: {out[fp.name]} and {fp}"
+        if fp.name not in out:
+            out[fp.name] = fp
+            continue
+
+        existing = out[fp.name]
+        versions = (existing.parent.name, fp.parent.name)
+        same_place = existing.parent.parent == fp.parent.parent
+        if not (same_place and all(_VERSION_FOLDER.fullmatch(v) for v in versions)):
+            msg = f"{fp.name} appears more than once in {bundle}: {existing} and {fp}"
             raise ValueError(msg)
 
-        out[fp.name] = fp
+        n_superseded += 1
+        out[fp.name] = max(existing, fp, key=lambda p: p.parent.name)
+
+    if n_superseded:
+        warnings.warn(
+            f"{bundle}: {n_superseded} files exist in more than one version folder (vYYYYMMDD). "
+            "Using the latest version of each.",
+            stacklevel=2,
+        )
 
     return out
 

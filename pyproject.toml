@@ -34,6 +34,7 @@ dependencies = [
     "prefect[dask]>=3.4.0",
     "pyarrow>=20.0.0",
     "pymagicc>=2.1.5,<3",
+    "pytest>=8.0",
     "scipy>=1.15.0",
     "scitools-iris==3.8.1",
     "seaborn>=0.13.2",
@@ -54,6 +55,8 @@ platforms = [
 ]
 
 [tool.pixi.tasks]
+# e.g. `pixi run test-against-baseline --run my-latest-run`
+test-against-baseline = "pytest tests/test_against_baseline.py"
 
 [tool.pixi.dependencies]
 pyproj = ">=3.7.1,<4"
@@ -98,9 +101,21 @@ convention = "numpy"
 "diffs/compare_*" = [
     "D100",  # Missing docstring in public module
 ]
+"tests/*" = [
+    "S101",  # Use of `assert` detected
+]
 "notebooks/*" = [
     "D100",  # Missing docstring in public module
     # "E402",  # Module level import not at top of file
     # "E501",  # Line too long (false failure on comments coming from markdown cells)
     "S101",  # Use of `assert` detected
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Makes `import diff_tools` work in the tests
+pythonpath = ["diffs"]
+filterwarnings = [
+    # Harmless warning from netCDF4/cftime being built against a different numpy version
+    "ignore:numpy.ndarray size changed:RuntimeWarning",
 ]
