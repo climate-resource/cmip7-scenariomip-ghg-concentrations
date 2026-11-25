@@ -1,0 +1,48 @@
+# Official CMIP7 ScenarioMIP release, v1.1.0
+#
+# To make your own run: copy this file, change `run.id` and whatever else you need, then
+#
+#     pixi run generate configs/<your-file>.toml
+#
+# Every setting is in this file. Paths are relative to the repository root.
+
+[run]
+id = "cmip7-scenariomip-1.1.0"          # results go to <output_root>/<id>
+gases = ["ccl4"]                        # grows as gases are ported
+output_root = "output-bundles"
+downloads = "new_data/raw/downloads"    # downloaded inputs, shared by all runs
+
+[esgf]
+version = "1.1.0"
+institution_id = "CR"
+files_start_year = 2022
+input4mips_cvs_source = "gh:v6.7.35"    # release tag of github.com/PCMDI/input4MIPs_CVs
+doi = "no-zenodo-token"                 # placeholder until a Zenodo DOI is reserved
+
+# CMIP scenario name = { model and scenario name in the emissions data }
+[scenarios]
+vl = { model = "REMIND-MAgPIE 3.5-4.11", scenario = "SSP1 - Very Low Emissions" }
+ln = { model = "AIM 3.0", scenario = "SSP2 - Low Overshoot_a" }
+l = { model = "MESSAGEix-GLOBIOM-GAINS 2.1-M-R12", scenario = "SSP2 - Low Emissions" }
+ml = { model = "COFFEE 1.6", scenario = "SSP2 - Medium-Low Emissions" }
+m = { model = "IMAGE 3.4", scenario = "SSP2 - Medium Emissions" }
+hl = { model = "WITCH 6.0", scenario = "SSP5 - Medium-Low Emissions_a" }
+h = { model = "GCAM 8s", scenario = "SSP3 - High Emissions" }
+
+# Inputs: each one is either downloaded (`url` plus its checksum) or local (`path`).
+# To use local data, replace the `url` and checksum lines with a single `path` line.
+
+# Spreadsheet with the WMO (2022) mixing ratios
+[inputs.wmo_2022]
+path = "data/raw/wmo-2022/MixingRatiosCMIP7_20250210.xlsx"
+
+# CMIP7 historical concentrations (local `path`: a folder with the netCDF files, any layout)
+[inputs.historical_concentrations]
+url = "https://esgf1.dkrz.de/thredds/fileServer/input4mips/input4MIPs/CMIP7/CMIP/CR/CR-CMIP-1-0-0"
+checksums = "configs/checksums/historical-CR-CMIP-1-0-0.sha256"
+
+# Seasonality and latitudinal gradients behind the historical concentrations
+# (local `path`: the extracted folder)
+[inputs.historical_interim]
+url = "https://zenodo.org/records/14892947/files/data--interim.tar.gz?download=1"
+sha256 = "a1aa15bd8f81aa4130617695f3a5d5c1aa3d293877563891e57c281c3a169121"

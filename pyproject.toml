@@ -55,6 +55,8 @@ platforms = [
 ]
 
 [tool.pixi.tasks]
+# e.g. `pixi run generate configs/cmip7-scenariomip-1.1.0.toml`
+generate = "python -m cmip7_scenariomip_ghg_generation.cli"
 # e.g. `pixi run test-against-baseline --run my-latest-run`
 test-against-baseline = "pytest tests/test_against_baseline.py"
 
@@ -98,10 +100,14 @@ ignore = [
 convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
+"diagnostics/*" = [
+    "D100",  # Missing docstring in public module
+]
 "diffs/compare_*" = [
     "D100",  # Missing docstring in public module
 ]
 "tests/*" = [
+    "D103",  # Missing docstring in public function
     "S101",  # Use of `assert` detected
 ]
 "notebooks/*" = [

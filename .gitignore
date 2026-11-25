@@ -164,3 +164,11 @@ dmypy.json
 diffs/*
 !diffs/*.py
 !diffs/README.md
+
+# Data for the rewritten workflow (downloads etc.)
+new_data/
+
+# diagnostics: only the notebooks (jupytext .py), shared tools and README are tracked
+diagnostics/*
+!diagnostics/*.py
+!diagnostics/README.md
