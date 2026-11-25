@@ -77,38 +77,24 @@ class LocalInput:
 
 
 @dataclass(frozen=True)
-class FileDownload:
-    """Input that is a single file to download"""
+class Download:
+    """Input to download"""
 
     url: str
-    """URL of the file"""
-
-    sha256: str
-    """Expected checksum of the file"""
-
-
-@dataclass(frozen=True)
-class FolderDownload:
-    """Input that is a set of files to download"""
-
-    url: str
-    """URL of the folder"""
-
-    checksums: Path
-    """File with one `<sha256>  <path relative to url>` line per available file"""
+    """URL of the file. If there is one file per gas, `{gas}` stands for the gas"""
 
 
 @dataclass(frozen=True)
 class InputsConfig:
     """Input data"""
 
-    wmo_2022: LocalInput | FileDownload
+    wmo_2022: LocalInput | Download
     """Spreadsheet with the WMO (2022) mixing ratios"""
 
-    historical_concentrations: LocalInput | FolderDownload
+    historical_concentrations: LocalInput | Download
     """CMIP7 historical concentrations"""
 
-    historical_interim: LocalInput | FileDownload
+    historical_interim: LocalInput | Download
     """Seasonality and latitudinal gradients behind the historical concentrations"""
 
 
@@ -170,16 +156,13 @@ def load_config(path: Path) -> Config:
         run=_build(RunConfig, raw["run"], "[run]"),
         esgf=_build(EsgfConfig, raw["esgf"], "[esgf]"),
         scenarios={k: _build(Scenario, v, f"[scenarios] {k}") for k, v in raw["scenarios"].items()},
-        inputs=InputsConfig(
-            wmo_2022=_build_input(raw["inputs"]["wmo_2022"], FileDownload, "[inputs.wmo_2022]"),
-            historical_concentrations=_build_input(
-                raw["inputs"]["historical_concentrations"], FolderDownload, "[inputs.historical_concentrations]"
-            ),
-            historical_interim=_build_input(
-                raw["inputs"]["historical_interim"], FileDownload, "[inputs.historical_interim]"
-            ),
-        ),
+        inputs=InputsConfig(**{k: _build_input(v, f"[inputs.{k}]") for k, v in raw["inputs"].items()}),
     )
+    historical = config.inputs.historical_concentrations
+    if isinstance(historical, Download) and "{gas}" not in historical.url:
+        msg = "[inputs.historical_concentrations] url: must contain {gas}"
+        raise ConfigError(msg)
+
     if not config.run.id or Path(config.run.id).name != config.run.id:
         msg = f"[run]: id must be a plain folder name, not {config.run.id!r}"
         raise ConfigError(msg)
@@ -232,13 +215,10 @@ def _convert(value: Any, type_name: str, where: str) -> Any:
     return REPO_ROOT / value if type_name == "Path" else value
 
 
-def _build_input(table: Any, download_cls: type, where: str) -> Any:
+def _build_input(table: Any, where: str) -> LocalInput | Download:
     """Build an input, which is either local or a download"""
-    if isinstance(table, dict) and "path" in table:
-        return _build(LocalInput, table, where)
-
-    if isinstance(table, dict) and "url" not in table:
+    if isinstance(table, dict) and not {"path", "url"} & set(table):
         msg = f"{where}: needs either a path (local data) or a url (download)"
         raise ConfigError(msg)
 
-    return _build(download_cls, table, where)
+    return _build(LocalInput if isinstance(table, dict) and "path" in table else Download, table, where)

@@ -11,8 +11,7 @@ import pytest
 from cmip7_scenariomip_ghg_generation.config import (
     REPO_ROOT,
     ConfigError,
-    FileDownload,
-    FolderDownload,
+    Download,
     LocalInput,
     load_config,
 )
@@ -43,8 +42,8 @@ def test_values():
     assert config.bundle == REPO_ROOT / "output-bundles" / "cmip7-scenariomip-1.1.0"
     assert list(config.scenarios) == ["vl", "ln", "l", "ml", "m", "hl", "h"]
     assert isinstance(config.inputs.wmo_2022, LocalInput)
-    assert isinstance(config.inputs.historical_concentrations, FolderDownload)
-    assert isinstance(config.inputs.historical_interim, FileDownload)
+    assert isinstance(config.inputs.historical_concentrations, Download)
+    assert isinstance(config.inputs.historical_interim, Download)
 
 
 def test_local_instead_of_download(tmp_path):
@@ -65,7 +64,8 @@ def test_local_instead_of_download(tmp_path):
         ('gases = ["ccl4"', 'gases = [] # ["ccl4"', "non-empty list"),
         ('gases = ["ccl4"', 'gases = ["ccl4", "ccl4"', "duplicates"),
         ('id = "cmip7-scenariomip-1.1.0"', 'id = "../elsewhere"', "plain folder name"),
-        ("sha256 = ", "# sha256 = ", "missing sha256"),
+        ('url = "https://zenodo', '# url = "https://zenodo', "needs either a path .* or a url"),
+        ('url = "https://esgf1', 'url = "https://nothing-per-gas"\n# "', "must contain {gas}"),
         ('path = "data/raw', 'url = "x"\npath = "data/raw', "unknown url"),
         ("[run]", "[run", "not valid TOML"),
     ),

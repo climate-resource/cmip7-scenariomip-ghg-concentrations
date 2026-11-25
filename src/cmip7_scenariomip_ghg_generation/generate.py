@@ -89,14 +89,10 @@ def generate_wmo_2022_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     downloads = config.run.downloads
 
     logger.info("%s: getting inputs", gas)
-    wmo_file = inputs.get_file(config.inputs.wmo_2022, downloads, name="wmo-2022.xlsx")
-    historical_interim = inputs.get_extracted_archive(
-        config.inputs.historical_interim, downloads, name="historical-interim"
-    )
-    historical_file = inputs.get_matching_file(
-        config.inputs.historical_concentrations,
-        downloads / "historical-concentrations",
-        pattern=f"{gas}_*_gm_1750-*.nc",
+    wmo_file = inputs.get_file(config.inputs.wmo_2022, downloads)
+    historical_interim = inputs.get_extracted_archive(config.inputs.historical_interim, downloads)
+    historical_file = inputs.get_file_for_gas(
+        config.inputs.historical_concentrations, downloads, gas=gas, pattern=f"{gas}_*_gm_1750-*.nc"
     )
     historical = xr.load_dataset(historical_file)[gas]
 

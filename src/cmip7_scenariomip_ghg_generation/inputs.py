@@ -1,8 +1,10 @@
 """
 Access to input data, either local or downloaded
 
-Downloads are always checked against a checksum.
-Files which are already there with the right checksum are not downloaded again.
+Downloads are kept in a folder that mirrors their URLs, so it is always clear where a file came from
+and a file is never mistaken for one from another URL.
+Files that are already there are not downloaded again.
+Their contents are not checked, so don't edit them: to use other data, use a local path in the configuration.
 """
 
 from __future__ import annotations
@@ -12,15 +14,16 @@ import shutil
 import tarfile
 import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pooch
 
-from cmip7_scenariomip_ghg_generation.config import FileDownload, FolderDownload, LocalInput
+from cmip7_scenariomip_ghg_generation.config import Download, LocalInput
 
 logger = logging.getLogger(__name__)
 
 
-def get_file(source: LocalInput | FileDownload, downloads: Path, name: str) -> Path:
+def get_file(source: LocalInput | Download, downloads: Path) -> Path:
     """
     Get an input that is a single file
 
@@ -32,9 +35,6 @@ def get_file(source: LocalInput | FileDownload, downloads: Path, name: str) -> P
     downloads
         Folder for downloads
 
-    name
-        Filename to use if the file is downloaded
-
     Returns
     -------
     :
@@ -43,10 +43,39 @@ def get_file(source: LocalInput | FileDownload, downloads: Path, name: str) -> P
     if isinstance(source, LocalInput):
         return _existing(source.path)
 
-    return _download(source.url, source.sha256, downloads / name)
+    return _download(source.url, downloads)
 
 
-def get_extracted_archive(source: LocalInput | FileDownload, downloads: Path, name: str) -> Path:
+def get_file_for_gas(source: LocalInput | Download, downloads: Path, gas: str, pattern: str) -> Path:
+    """
+    Get an input that has one file per gas
+
+    Parameters
+    ----------
+    source
+        Where the files come from. If local, this is a folder
+
+    downloads
+        Folder for downloads
+
+    gas
+        Gas
+
+    pattern
+        Filename pattern with which to find the gas' file in a local folder
+
+    Returns
+    -------
+    :
+        Path to the file
+    """
+    if isinstance(source, LocalInput):
+        return find_one(_existing(source.path), pattern)
+
+    return _download(source.url.replace("{gas}", gas), downloads)
+
+
+def get_extracted_archive(source: LocalInput | Download, downloads: Path) -> Path:
     """
     Get an input that is a `.tar.gz` archive
 
@@ -58,9 +87,6 @@ def get_extracted_archive(source: LocalInput | FileDownload, downloads: Path, na
     downloads
         Folder for downloads
 
-    name
-        Name to use for the archive (without extension) if it is downloaded
-
     Returns
     -------
     :
@@ -69,59 +95,20 @@ def get_extracted_archive(source: LocalInput | FileDownload, downloads: Path, na
     if isinstance(source, LocalInput):
         return _existing(source.path)
 
-    archive = _download(source.url, source.sha256, downloads / f"{name}.tar.gz")
-    # The checksum is in the name so a different archive is never mistaken for this one
-    out = downloads / f"{name}-{source.sha256[:12]}"
+    archive = _download(source.url, downloads)
+    out = archive.with_name(archive.name.removesuffix(".tar.gz") + "-extracted")
     if not out.exists():
         # Only move into place once complete, so an interrupted extraction is never used
-        tmp = Path(tempfile.mkdtemp(dir=downloads, prefix=f"{name}-extracting-"))
+        tmp = Path(tempfile.mkdtemp(dir=archive.parent, prefix="extracting-"))
         try:
             with tarfile.open(archive) as tar:
-                tar.extractall(tmp, filter="data")  # checksum verified and filtered
+                tar.extractall(tmp, filter="data")  # filtered, so can't write elsewhere
 
             tmp.rename(out)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     return out
-
-
-def get_matching_file(source: LocalInput | FolderDownload, downloads: Path, pattern: str) -> Path:
-    """
-    Get the one file that matches a pattern from an input that is a set of files
-
-    Parameters
-    ----------
-    source
-        Where the files come from
-
-    downloads
-        Folder for downloads
-
-    pattern
-        Filename pattern, must match exactly one file
-
-    Returns
-    -------
-    :
-        Path to the file
-    """
-    if isinstance(source, LocalInput):
-        return find_one(_existing(source.path), pattern)
-
-    available = {}
-    for line in _existing(source.checksums).read_text().splitlines():
-        sha256, rel_path = line.split(maxsplit=1)
-        available[Path(rel_path)] = sha256
-
-    matches = [p for p in available if p.match(pattern)]
-    if len(matches) != 1:
-        msg = f"Expected one file matching {pattern!r} in {source.checksums}, found {matches}"
-        raise FileNotFoundError(msg)
-
-    rel_path = matches[0]
-
-    return _download(f"{source.url.rstrip('/')}/{rel_path.as_posix()}", available[rel_path], downloads / rel_path)
 
 
 def find_one(folder: Path, pattern: str) -> Path:
@@ -163,9 +150,13 @@ def _existing(path: Path) -> Path:
     return path
 
 
-def _download(url: str, sha256: str, out: Path) -> Path:
-    """Download a file (if needed) and check its checksum"""
+def _download(url: str, downloads: Path) -> Path:
+    """Download a file, if it isn't there yet"""
+    parsed = urlparse(url)
+    out = downloads / parsed.netloc / parsed.path.lstrip("/")
     if not out.exists():
         logger.info("downloading %s", url)
+        # Only moves the file into place once the download is complete
+        pooch.retrieve(url, known_hash=None, fname=out.name, path=out.parent)
 
-    return Path(pooch.retrieve(url, known_hash=f"sha256:{sha256}", fname=out.name, path=out.parent))
+    return out
