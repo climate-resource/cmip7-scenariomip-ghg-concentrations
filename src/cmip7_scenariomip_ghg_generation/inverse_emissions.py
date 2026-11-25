@@ -18,8 +18,7 @@ from cmip7_scenariomip_ghg_generation.mean_preserving_interpolation.lai_kaplan i
     get_wall_control_points_y_linear_with_flat_override_on_left,
 )
 from cmip7_scenariomip_ghg_generation.units import Q, ur
-
-MONTHS_PER_YEAR = 12.0
+from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR
 
 RESOLUTION_INCREASE = 30
 """Number of steps per month used in the inversion (minimises the discretisation issue)"""
@@ -75,7 +74,7 @@ def calculate(monthly_mean: xr.DataArray, gas: str) -> pd.DataFrame:
     emissions_monthly = (emissions_high_res.reshape(-1, RESOLUTION_INCREASE) * dt.reshape(-1, RESOLUTION_INCREASE)).sum(
         axis=1
     )
-    emissions = (emissions_monthly.reshape(-1, int(MONTHS_PER_YEAR))).sum(axis=1) / Q(1, "yr")
+    emissions = emissions_monthly.reshape(-1, MONTHS_PER_YEAR).sum(axis=1) / Q(1, "yr")
 
     # Get rid of small negative values
     emissions[((emissions < 0.0) & (emissions > np.max(emissions) * -10e-2)) | (np.abs(emissions).m < SMALL_VALUE)] = (

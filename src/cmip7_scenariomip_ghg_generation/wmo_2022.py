@@ -17,7 +17,7 @@ from cmip7_scenariomip_ghg_generation.references import (
     WMO_2022,
 )
 
-GASES = ("ccl4",)
+GASES = ("ccl4", "cfc11")
 """Gases that use WMO (2022) and have been ported"""
 
 REFERENCES = (NICHOLLS_ET_AL_HISTORICAL, NICHOLLS_ET_AL_SCENARIOS, MEINSHAUSEN_ET_AL_SCENARIOS, WMO_2022)

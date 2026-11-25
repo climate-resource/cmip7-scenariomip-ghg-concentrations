@@ -8,7 +8,7 @@
 
 [run]
 id = "cmip7-scenariomip-1.1.0"          # results go to <output_root>/<id>
-gases = ["ccl4"]                        # grows as gases are ported
+gases = ["ccl4", "cfc11"]               # grows as gases are ported
 output_root = "output-bundles"
 downloads = "new_data/raw/downloads"    # downloaded inputs, shared by all runs
 

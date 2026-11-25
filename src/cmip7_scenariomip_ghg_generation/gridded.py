@@ -142,10 +142,16 @@ def create_all_grids(zonal_monthly: xr.DataArray) -> GriddedConcentrations:
     )
 
 
+def _years_with_negative_values(concentrations: xr.DataArray) -> xr.DataArray:
+    """Get the years which have negative values"""
+    lowest = concentrations.min(["lat", "month"])
+
+    return lowest.where(lowest < 0.0, drop=True)["year"]
+
+
 def _remove_unphysical_seasonality(global_mean: xr.DataArray, seasonality: xr.DataArray) -> xr.DataArray:
     """Set seasonality to zero in years where it would lead to negative values"""
-    lowest = (global_mean + seasonality).min(["lat", "month"])
-    unphysical_years = lowest.where(lowest < 0.0, drop=True)["year"]
+    unphysical_years = _years_with_negative_values(global_mean + seasonality)
     if unphysical_years.size == 0:
         return seasonality
 
@@ -158,8 +164,7 @@ def _remove_unphysical_seasonality(global_mean: xr.DataArray, seasonality: xr.Da
 
 def _remove_unphysical_gradient(global_mean: xr.DataArray, gradient: xr.DataArray) -> xr.DataArray:
     """Scale the latitudinal gradient down in years where it would lead to negative values"""
-    lowest = (global_mean + gradient).min(["lat", "month"])
-    unphysical_years = lowest.where(lowest < 0.0, drop=True)["year"]
+    unphysical_years = _years_with_negative_values(global_mean + gradient)
     if unphysical_years.size == 0:
         return gradient
 

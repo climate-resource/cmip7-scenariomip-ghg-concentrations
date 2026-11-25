@@ -11,7 +11,7 @@ import pandas as pd
 import xarray as xr
 
 from cmip7_scenariomip_ghg_generation.inputs import find_one
-from cmip7_scenariomip_ghg_generation.units import get_only, ur
+from cmip7_scenariomip_ghg_generation.units import load_dataset, to_data_array
 
 
 def scale_with_annual_mean(annual_mean: pd.DataFrame, historical_interim: Path, gas: str) -> xr.DataArray:
@@ -58,13 +58,7 @@ def scale_with_annual_mean(annual_mean: pd.DataFrame, historical_interim: Path, 
         rtol=1e-2,
     )
 
-    annual_mean_xr = xr.DataArray(
-        annual_mean.values,
-        dims=["scenario", "year"],
-        coords=dict(scenario=annual_mean.index.get_level_values("scenario"), year=annual_mean.columns),
-    ).pint.quantify(get_only(annual_mean.index.get_level_values("unit"), "unit"), unit_registry=ur)
-
-    out = (relative * annual_mean_xr).sel(year=annual_mean.columns).pint.dequantify()
+    out = (relative * to_data_array(annual_mean)).sel(year=annual_mean.columns).pint.dequantify()
     out.name = f"{gas}_seasonality_all_months"
 
     return out
@@ -72,6 +66,4 @@ def scale_with_annual_mean(annual_mean: pd.DataFrame, historical_interim: Path, 
 
 def _load(folder: Path, pattern: str) -> xr.DataArray:
     """Load the only variable of a file"""
-    ds = xr.load_dataset(find_one(folder, pattern)).pint.quantify(unit_registry=ur)
-
-    return ds.to_dataarray().isel(variable=0).drop_vars("variable")
+    return load_dataset(find_one(folder, pattern)).to_dataarray().isel(variable=0).drop_vars("variable")

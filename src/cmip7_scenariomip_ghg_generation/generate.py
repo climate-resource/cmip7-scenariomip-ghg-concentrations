@@ -109,7 +109,7 @@ def generate_wmo_2022_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
 
     logger.info("%s: monthly means", gas)
     stitched = monthly.stitch_history(annual_mean, historical, gas)
-    monthly_mean = monthly.interpolate_to_monthly(stitched, last_historical_year, gas)
+    monthly_mean = monthly.create_monthly_mean(stitched, last_historical_year, gas)
     _save(stitched, interim / "annual-mean-with-history.feather")
     _save(monthly_mean, interim / "monthly-mean.nc")
 

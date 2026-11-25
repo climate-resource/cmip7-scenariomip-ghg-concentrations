@@ -39,7 +39,7 @@ def test_templates_are_valid(template):
 def test_values():
     config = load_config(TEMPLATE)
 
-    assert config.run.gases == ("ccl4",)
+    assert "ccl4" in config.run.gases
     assert config.bundle == REPO_ROOT / "output-bundles" / "cmip7-scenariomip-1.1.0"
     assert list(config.scenarios) == ["vl", "ln", "l", "ml", "m", "hl", "h"]
     assert isinstance(config.inputs.wmo_2022, LocalInput)
@@ -62,8 +62,8 @@ def test_local_instead_of_download(tmp_path):
         ("files_start_year = 2022\n", "", "missing files_start_year"),
         ("files_start_year = 2022", "files_start_yaer = 2022", "unknown files_start_yaer"),
         ("files_start_year = 2022", 'files_start_year = "2022"', "expected int"),
-        ('gases = ["ccl4"]', "gases = []", "non-empty list"),
-        ('gases = ["ccl4"]', 'gases = ["ccl4", "ccl4"]', "duplicates"),
+        ('gases = ["ccl4"', 'gases = [] # ["ccl4"', "non-empty list"),
+        ('gases = ["ccl4"', 'gases = ["ccl4", "ccl4"', "duplicates"),
         ('id = "cmip7-scenariomip-1.1.0"', 'id = "../elsewhere"', "plain folder name"),
         ("sha256 = ", "# sha256 = ", "missing sha256"),
         ('path = "data/raw', 'url = "x"\npath = "data/raw', "unknown url"),
