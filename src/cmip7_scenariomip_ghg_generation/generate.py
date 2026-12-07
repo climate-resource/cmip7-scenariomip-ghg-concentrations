@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -20,11 +21,27 @@ from cmip7_scenariomip_ghg_generation import (
     latitudinal_gradient,
     monthly,
     seasonality,
+    single_projection,
     wmo_2022,
 )
-from cmip7_scenariomip_ghg_generation.config import Config, ConfigError, load_config
+from cmip7_scenariomip_ghg_generation.config import Config, ConfigError, interim_dir, load_config
+from cmip7_scenariomip_ghg_generation.references import ReferenceInfo
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _Projection:
+    """Projection of a gas' global means"""
+
+    annual_mean: pd.DataFrame
+    """Annual means, from the last historical year onwards"""
+
+    monthly_mean: xr.DataArray
+    """Monthly means, history and projection"""
+
+    emissions: pd.DataFrame
+    """Inverse emissions"""
 
 
 def generate(config_file: Path) -> Path:
@@ -85,48 +102,68 @@ def generate_wmo_2022_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     cvs
         Controlled vocabularies (CVs)
     """
-    interim = config.bundle / "data" / "interim" / gas
-    downloads = config.run.downloads
+    projection = _project_wmo_2022(gas, config)
+    # The other steps need information from the history
+    if gas not in wmo_2022.GASES_WITHOUT_HISTORY:
+        _grid_and_write(projection, gas, wmo_2022.REFERENCES, config, cvs)
 
-    logger.info("%s: getting inputs", gas)
-    wmo_file = inputs.get_file(config.inputs.wmo_2022, downloads)
-    historical_interim = inputs.get_extracted_archive(config.inputs.historical_interim, downloads)
-    historical_file = inputs.get_file_for_gas(
-        config.inputs.historical_concentrations, downloads, gas=gas, pattern=f"{gas}_*_gm_1750-*.nc"
-    )
-    historical = xr.load_dataset(historical_file)[gas]
+
+def _project_wmo_2022(gas: str, config: Config) -> _Projection:
+    """Create the projection of a gas that is based on WMO (2022)"""
+    interim = interim_dir(config.bundle, gas)
 
     logger.info("%s: annual means", gas)
-    mid_year = wmo_2022.to_mid_year(wmo_2022.clean(wmo_file), gas)
-    annual_mean = wmo_2022.create_annual_mean(mid_year, historical)
-    last_historical_year = int(annual_mean.columns.min())
-    _save(mid_year, interim / "wmo-2022-mid-year.feather")
+    wmo_file = inputs.get_file(config.inputs.wmo_2022, config.run.downloads)
+    mid_year = single_projection.to_mid_year(wmo_2022.clean(wmo_file), gas)
+    annual_mean = mid_year.loc[:, single_projection.LAST_HISTORICAL_YEAR :]
+    if gas in wmo_2022.GASES_WITHOUT_HISTORY:
+        with_history = single_projection.extend_back_with_zeros(mid_year)
+    else:
+        historical_file = inputs.get_file_for_gas(
+            config.inputs.historical_concentrations, config.run.downloads, gas=gas, pattern=f"{gas}_*_gm_1750-*.nc"
+        )
+        with_history = monthly.stitch_history(annual_mean, xr.load_dataset(historical_file)[gas], gas)
+
+    _save(mid_year, interim / "mid-year.feather")
     _save(annual_mean, interim / "annual-mean.feather")
+    _save(with_history, interim / "annual-mean-with-history.feather")
 
     logger.info("%s: monthly means", gas)
-    stitched = monthly.stitch_history(annual_mean, historical, gas)
-    monthly_mean = monthly.create_monthly_mean(stitched, last_historical_year, gas)
-    _save(stitched, interim / "annual-mean-with-history.feather")
+    monthly_mean = monthly.create_monthly_mean(with_history, single_projection.LAST_HISTORICAL_YEAR, gas)
     _save(monthly_mean, interim / "monthly-mean.nc")
 
-    logger.info("%s: seasonality", gas)
-    seasonal = seasonality.scale_with_annual_mean(annual_mean, historical_interim, gas)
-    _save(seasonal, interim / "seasonality.nc")
-
     logger.info("%s: inverse emissions", gas)
-    emissions = inverse_emissions.calculate(monthly_mean, gas)
+    emissions = inverse_emissions.calculate(
+        monthly_mean, gas, set_all_negative_to_zero=gas in wmo_2022.GASES_WITH_NEGATIVE_EMISSIONS
+    )
     _save(emissions, interim / "inverse-emissions.feather")
 
+    return _Projection(annual_mean=annual_mean, monthly_mean=monthly_mean, emissions=emissions)
+
+
+def _grid_and_write(
+    projection: _Projection, gas: str, references: tuple[ReferenceInfo, ...], config: Config, cvs: Input4MIPsCVs
+) -> None:
+    """Create gridded concentrations from a projection and write the ESGF-ready files"""
+    interim = interim_dir(config.bundle, gas)
+    historical_interim = inputs.get_extracted_archive(config.inputs.historical_interim, config.run.downloads)
+
+    logger.info("%s: seasonality", gas)
+    seasonal = seasonality.scale_with_annual_mean(projection.annual_mean, historical_interim, gas)
+    _save(seasonal, interim / "seasonality.nc")
+
     logger.info("%s: latitudinal gradient", gas)
-    gradient = latitudinal_gradient.scale_with_emissions(emissions, historical_interim, last_historical_year, gas)
+    gradient = latitudinal_gradient.scale_with_emissions(
+        projection.emissions, historical_interim, int(projection.annual_mean.columns.min()), gas
+    )
     _save(gradient, interim / "latitudinal-gradient.nc")
 
     logger.info("%s: gridded concentrations", gas)
     zonal_monthly = gridded.combine(
-        monthly_mean,
+        projection.monthly_mean,
         seasonal,
         gradient,
-        scenario=wmo_2022.SCENARIO,
+        scenario=projection.monthly_mean["scenario"].item(),
         start_year=config.esgf.files_start_year,
         gas=gas,
     )
@@ -140,8 +177,8 @@ def generate_wmo_2022_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
             concentrations,
             gas=gas,
             scenario=scenario,
-            references=wmo_2022.REFERENCES,
-            references_extension=wmo_2022.REFERENCES,
+            references=references,
+            references_extension=references,
             esgf=config.esgf,
             cvs=cvs,
             out_dir=config.bundle / "data" / "processed" / "esgf-ready",

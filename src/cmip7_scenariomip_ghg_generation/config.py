@@ -120,6 +120,26 @@ class Config:
         return self.run.output_root / self.run.id
 
 
+def interim_dir(bundle: Path, gas: str) -> Path:
+    """
+    Get the folder for a gas' intermediate data
+
+    Parameters
+    ----------
+    bundle
+        Output folder of a run
+
+    gas
+        Gas
+
+    Returns
+    -------
+    :
+        Folder
+    """
+    return bundle / "data" / "interim" / gas
+
+
 def load_config(path: Path) -> Config:
     """
     Load and check a configuration file

@@ -26,6 +26,9 @@ RESOLUTION_INCREASE = 30
 SMALL_VALUE = 1e-8
 """Emissions (in concentration units per year) smaller than this are set to zero"""
 
+SMALL_NEGATIVE_FRACTION = 0.1
+"""Negative emissions smaller than this fraction of the maximum emissions are set to zero"""
+
 ATMOSPHERE_MASS = Q(5.137 * 10**18, "kg")
 """CDIAC, https://web.archive.org/web/20170118004650/http://cdiac.ornl.gov/pns/convert.html"""
 
@@ -33,7 +36,7 @@ MOLAR_MASS_DRY_AIR = Q(28.9, "g / mol")
 """https://www.engineeringtoolbox.com/molecular-mass-air-d_679.html"""
 
 
-def calculate(monthly_mean: xr.DataArray, gas: str) -> pd.DataFrame:
+def calculate(monthly_mean: xr.DataArray, gas: str, *, set_all_negative_to_zero: bool) -> pd.DataFrame:
     r"""
     Calculate inverse emissions
 
@@ -52,6 +55,10 @@ def calculate(monthly_mean: xr.DataArray, gas: str) -> pd.DataFrame:
 
     gas
         Gas
+
+    set_all_negative_to_zero
+        Whether to set all negative emissions to zero.
+        If not, only small ones are set to zero and others are an error.
 
     Returns
     -------
@@ -76,15 +83,39 @@ def calculate(monthly_mean: xr.DataArray, gas: str) -> pd.DataFrame:
     )
     emissions = emissions_monthly.reshape(-1, MONTHS_PER_YEAR).sum(axis=1) / Q(1, "yr")
 
-    # Get rid of small negative values
-    emissions[((emissions < 0.0) & (emissions > np.max(emissions) * -10e-2)) | (np.abs(emissions).m < SMALL_VALUE)] = (
-        emissions[0] * 0.0
-    )
+    is_negligible = np.abs(emissions).m < SMALL_VALUE
+    is_unwanted_negative = emissions < 0.0
+    if not set_all_negative_to_zero:
+        is_unwanted_negative &= emissions > -SMALL_NEGATIVE_FRACTION * np.max(emissions)
+
+    emissions[is_negligible | is_unwanted_negative] = Q(0.0, emissions.u)
     if (emissions < 0.0).any():
         msg = f"{gas}: negative inverse emissions, {emissions.min()}"
         raise ValueError(msg)
 
-    return pd.concat([_to_dataframe(v, years, gas) for v in (emissions, _to_mass(emissions, gas))])
+    scenario = monthly_mean["scenario"].item()
+
+    return pd.concat([_to_dataframe(v, years, gas, scenario) for v in (emissions, _to_mass(emissions, gas))])
+
+
+def get_mass_emissions(emissions: pd.DataFrame, gas: str) -> pd.DataFrame:
+    """
+    Get the emissions that are in mass units
+
+    Parameters
+    ----------
+    emissions
+        Emissions, in any units
+
+    gas
+        Gas
+
+    Returns
+    -------
+    :
+        Emissions in mass units (these are the units that include the gas, e.g. tCCl4 / yr)
+    """
+    return emissions.loc[emissions.index.get_level_values("unit").str.lower().str.contains(gas)]
 
 
 def _interpolate_to_high_resolution(
@@ -136,12 +167,12 @@ def _to_mass(emissions: pint.UnitRegistry.Quantity, gas: str) -> pint.UnitRegist
     return (emissions / alpha).to(mass_unit)
 
 
-def _to_dataframe(emissions: pint.UnitRegistry.Quantity, years: np.ndarray, gas: str) -> pd.DataFrame:
+def _to_dataframe(emissions: pint.UnitRegistry.Quantity, years: np.ndarray, gas: str, scenario: str) -> pd.DataFrame:
     """Convert emissions to a dataframe"""
     return pd.DataFrame(
         emissions.m[np.newaxis, :],
         columns=years,
         index=pd.MultiIndex.from_tuples(
-            [(gas, str(emissions.u), "inverse_emissions", "all")], names=["ghg", "unit", "variable", "scenario"]
+            [(gas, str(emissions.u), "inverse_emissions", scenario)], names=["ghg", "unit", "variable", "scenario"]
         ),
     )

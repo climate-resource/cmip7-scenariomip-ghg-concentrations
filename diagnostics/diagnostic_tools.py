@@ -7,63 +7,46 @@ Used by the notebooks in this folder (one per gas).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-from cmip7_scenariomip_ghg_generation.config import REPO_ROOT
+from cmip7_scenariomip_ghg_generation.config import REPO_ROOT, interim_dir
 from cmip7_scenariomip_ghg_generation.constants import GHG_LIFETIMES
 from cmip7_scenariomip_ghg_generation.gridded import create_all_grids
+from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emissions
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR, convert_year_month_to_time
 
 
 @dataclass(frozen=True)
 class Interim:
-    """Intermediate data of a gas that is based on WMO (2022)"""
+    """Intermediate data of a gas"""
 
     gas: str
     """Gas"""
 
-    mid_year: pd.DataFrame
-    """Source data, on the middle of each year"""
+    folder: Path
+    """Folder with the data"""
 
-    annual_mean: pd.DataFrame
-    """Annual means, from the last historical year onwards"""
+    def load_table(self, name: str) -> pd.DataFrame:
+        """Load annual data, with years as columns"""
+        return pd.read_feather(self.folder / f"{name}.feather")
 
-    with_history: pd.DataFrame
-    """Annual means, history and projections"""
+    def load_dataset(self, name: str) -> xr.Dataset:
+        """Load gridded or monthly data"""
+        return xr.load_dataset(self.folder / f"{name}.nc", use_cftime=True)
 
-    monthly_mean: xr.DataArray
-    """Monthly means"""
-
-    seasonality: xr.DataArray
-    """Seasonality"""
-
-    emissions: pd.DataFrame
-    """Inverse emissions"""
-
-    gradient: xr.Dataset
-    """Latitudinal gradient"""
-
-    zonal_monthly: xr.DataArray
-    """Monthly means on a 15-degree latitudinal grid"""
-
-    @property
-    def units(self) -> str:
-        """Units of the concentrations"""
-        return self.monthly_mean.attrs["units"]
-
-    @property
-    def last_historical_year(self) -> int:
-        """Last historical year"""
-        return int(self.annual_mean.columns.min())
+    def load_array(self, name: str) -> xr.DataArray:
+        """Load gridded or monthly data with only one variable"""
+        return xr.load_dataarray(self.folder / f"{name}.nc", use_cftime=True)
 
 
 def load_interim(run_id: str, gas: str) -> Interim:
     """
-    Load the intermediate data of a run
+    Get access to the intermediate data of a run
 
     Parameters
     ----------
@@ -78,22 +61,15 @@ def load_interim(run_id: str, gas: str) -> Interim:
     :
         Intermediate data
     """
-    folder = REPO_ROOT / "output-bundles" / run_id / "data" / "interim" / gas
-
-    return Interim(
-        gas=gas,
-        mid_year=pd.read_feather(folder / "wmo-2022-mid-year.feather"),
-        annual_mean=pd.read_feather(folder / "annual-mean.feather"),
-        with_history=pd.read_feather(folder / "annual-mean-with-history.feather"),
-        monthly_mean=xr.load_dataarray(folder / "monthly-mean.nc", use_cftime=True),
-        seasonality=xr.load_dataarray(folder / "seasonality.nc"),
-        emissions=pd.read_feather(folder / "inverse-emissions.feather"),
-        gradient=xr.load_dataset(folder / "latitudinal-gradient.nc", use_cftime=True),
-        zonal_monthly=xr.load_dataarray(folder / "zonal-monthly.nc", use_cftime=True),
-    )
+    return Interim(gas=gas, folder=interim_dir(REPO_ROOT / "output-bundles" / run_id, gas))
 
 
-def _plot_annual(lines: dict[str, pd.DataFrame], title: str, units: str, x_lim: tuple[int, int] | None = None) -> None:
+def _units(df: pd.DataFrame) -> str:
+    """Get the units of annual data"""
+    return df.index.get_level_values("unit")[0]
+
+
+def _plot_annual(lines: dict[str, pd.DataFrame], title: str, x_lim: tuple[int, int] | None = None) -> None:
     """Plot annual data, one line per entry in `lines`"""
     fig, ax = plt.subplots()
     for label, df in lines.items():
@@ -105,7 +81,7 @@ def _plot_annual(lines: dict[str, pd.DataFrame], title: str, units: str, x_lim: 
         ax.legend()
 
     ax.set_title(title)
-    ax.set_ylabel(units)
+    ax.set_ylabel(_units(next(iter(lines.values()))))
     ax.grid()
     plt.show()
 
@@ -119,16 +95,19 @@ def plot_annual_mean(interim: Interim) -> None:
     interim
         Intermediate data
     """
-    _plot_annual({"WMO 2022": interim.mid_year}, f"{interim.gas}, source data", interim.units)
+    mid_year = interim.load_table("mid-year")
+    annual_mean = interim.load_table("annual-mean")
+    history = interim.load_table("annual-mean-with-history").loc[:, : annual_mean.columns.min()]
+
+    _plot_annual({"source": mid_year}, f"{interim.gas}, source data")
     for x_lim in ((2000, 2050), (2000, 2100)):
         _plot_annual(
             {
-                "WMO 2022": interim.mid_year,
-                "output": interim.annual_mean,
-                "CMIP7 historical": interim.with_history.loc[:, : interim.last_historical_year],
+                "source": mid_year,
+                "output": annual_mean,
+                "history": history,
             },
             interim.gas,
-            interim.units,
             x_lim=x_lim,
         )
 
@@ -142,11 +121,13 @@ def plot_monthly_mean(interim: Interim) -> None:
     interim
         Intermediate data
     """
-    monthly = interim.monthly_mean
-    _plot_annual({"": interim.with_history}, f"{interim.gas}, history and projections", interim.units)
+    monthly = interim.load_array("monthly-mean")
+    last_historical_year = interim.load_table("annual-mean").columns.min()
+
+    _plot_annual({"": interim.load_table("annual-mean-with-history")}, f"{interim.gas}, history and projections")
 
     fig, ax = plt.subplots()
-    years = np.arange(interim.last_historical_year - 4, interim.last_historical_year + 5)
+    years = np.arange(last_historical_year - 4, last_historical_year + 5)
     monthly.sel(time=monthly["time"].dt.year.isin(years)).plot.line(
         ax=ax, x="time", hue="scenario", marker="o", linestyle="", alpha=0.3
     )
@@ -173,7 +154,7 @@ def plot_seasonality(interim: Interim) -> None:
     interim
         Intermediate data
     """
-    seasonality = interim.seasonality
+    seasonality = interim.load_array("seasonality")
     for years in (range(2025, 2030 + 1), seasonality["year"][-5:]):
         fg = convert_year_month_to_time(seasonality.sel(year=years, lat=[-82.5, -22.5, 7.5, 82.5])).plot(
             col="scenario", col_wrap=min(3, seasonality["scenario"].size), hue="lat", alpha=0.5
@@ -196,13 +177,15 @@ def plot_inverse_emissions(interim: Interim) -> None:
     interim
         Intermediate data
     """
-    emissions = interim.emissions
-    units = emissions.index.get_level_values("unit")
-    for unit, df in emissions.groupby("unit"):
-        _plot_annual({"": df}, f"{interim.gas}, inverse emissions", unit)
+    emissions = interim.load_table("inverse-emissions")
+    concentrations = interim.load_array("monthly-mean").squeeze("scenario")
+    concentration_units = concentrations.attrs["units"]
 
-    in_concentration_units = emissions.loc[units.str.startswith(interim.units)].squeeze()
-    concentrations = interim.monthly_mean.squeeze("scenario")
+    for _, df in emissions.groupby("unit"):
+        _plot_annual({"": df}, f"{interim.gas}, inverse emissions")
+
+    is_concentration = emissions.index.get_level_values("unit").str.startswith(concentration_units)
+    in_concentration_units = emissions.loc[is_concentration].squeeze()
     lifetime = GHG_LIFETIMES[interim.gas].to("yr").m
 
     rerun = [concentrations.values[:MONTHS_PER_YEAR].mean()]
@@ -218,7 +201,7 @@ def plot_inverse_emissions(interim: Interim) -> None:
         alpha=0.5,
     )
     ax.set_title(f"{interim.gas}, emissions run back through a one-box model")
-    ax.set_ylabel(interim.units)
+    ax.set_ylabel(concentration_units)
     ax.grid()
     ax.legend()
     plt.show()
@@ -233,13 +216,12 @@ def plot_latitudinal_gradient(interim: Interim) -> None:
     interim
         Intermediate data
     """
-    emissions = interim.emissions
-    mass_emissions = emissions.loc[emissions.index.get_level_values("unit").str.lower().str.contains(interim.gas)]
-    principal_component = interim.gradient["principal-components-monthly"]
+    mass_emissions = get_mass_emissions(interim.load_table("inverse-emissions"), interim.gas)
+    principal_component = interim.load_dataset("latitudinal-gradient")["principal-components-monthly"]
 
     fig, axes = plt.subplots(nrows=2, figsize=(8, 8), sharex=True)
     axes[0].plot(mass_emissions.columns, mass_emissions.values.squeeze())
-    axes[0].set_ylabel(mass_emissions.index.get_level_values("unit")[0])
+    axes[0].set_ylabel(_units(mass_emissions))
     principal_component.groupby("time.year").mean().plot(ax=axes[1], hue="scenario")
     for ax in axes:
         ax.grid()
@@ -247,7 +229,7 @@ def plot_latitudinal_gradient(interim: Interim) -> None:
     plt.show()
 
     fig, axes = plt.subplots(ncols=2, figsize=(10, 4))
-    first_year = interim.last_historical_year + 1
+    first_year = int(principal_component["time"].dt.year.min()) + 1
     for last_year, ax in zip((2500, first_year + 13), axes):
         years = np.arange(first_year, last_year + 1)
         principal_component.sel(time=principal_component["time"].dt.year.isin(years)).plot(
@@ -267,7 +249,7 @@ def plot_gridded(interim: Interim) -> None:
     interim
         Intermediate data
     """
-    zonal = interim.zonal_monthly
+    zonal = interim.load_array("zonal-monthly")
     zonal.plot.pcolormesh(x="time", y="lat", cmap="magma_r", levels=100)
     plt.show()
 

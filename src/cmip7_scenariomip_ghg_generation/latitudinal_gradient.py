@@ -11,6 +11,7 @@ import xarray as xr
 import yaml
 
 from cmip7_scenariomip_ghg_generation.inputs import find_one
+from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emissions
 from cmip7_scenariomip_ghg_generation.mean_preserving_interpolation.lai_kaplan import (
     get_wall_control_points_y_cubic,
 )
@@ -53,7 +54,7 @@ def scale_with_emissions(
         raise ValueError(msg)
 
     # Change in emissions since the last historical year, in mass units
-    mass_emissions = emissions.loc[emissions.index.get_level_values("unit").str.lower().str.contains(gas)]
+    mass_emissions = get_mass_emissions(emissions, gas)
     delta_emissions = to_data_array(
         mass_emissions.loc[:, last_historical_year:].subtract(mass_emissions[last_historical_year], axis="rows")
     )

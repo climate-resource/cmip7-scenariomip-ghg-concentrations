@@ -24,7 +24,14 @@ from functools import cache
 from pathlib import Path
 
 import diff_tools as dt
+import pandas as pd
 import pytest
+import xarray as xr
+
+from cmip7_scenariomip_ghg_generation.config import interim_dir
+
+UNPUBLISHED_GAS = "halon1202"
+"""Gas without ESGF-ready files, so its intermediate results are checked instead"""
 
 
 def resolve_bundle(run: str) -> Path:
@@ -72,7 +79,7 @@ def gases_in(bundle: Path) -> frozenset[str]:
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """
-    Create one test per gas
+    Create one test per published gas
 
     Parameters
     ----------
@@ -95,7 +102,9 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     requested = config.getoption("--gas")
     # By default, also check gases that are only in the run (they should not be there)
     gases = requested or sorted(gases_in(baseline_dir) | gases_in(run_dir))
-    metafunc.parametrize(argnames, [pytest.param(gas, bool(requested), id=gas) for gas in gases])
+    metafunc.parametrize(
+        argnames, [pytest.param(gas, bool(requested), id=gas) for gas in gases if gas != UNPUBLISHED_GAS]
+    )
 
 
 @pytest.fixture(scope="session")
@@ -186,3 +195,38 @@ def test_matches_baseline(run_dir: Path, gas: str, gas_requested: bool, baseline
     if problems:
         header = f"{gas} in {run_dir} differs from baseline {baseline_dir}"
         pytest.fail("\n".join([header, *problems]), pytrace=False)
+
+
+@pytest.mark.parametrize(
+    "in_run, in_baseline",
+    (
+        pytest.param("annual-mean.feather", "annual-means/{}_annual-mean.feather", id="annual-mean"),
+        pytest.param("monthly-mean.nc", "monthly-means/{}_monthly-mean.nc", id="monthly-mean"),
+        pytest.param(
+            "inverse-emissions.feather", "inverse-emissions/{}_inverse-emissions.feather", id="inverse-emissions"
+        ),
+    ),
+)
+def test_unpublished_gas_matches_baseline(request: pytest.FixtureRequest, in_run: str, in_baseline: str) -> None:
+    """
+    Check that the intermediate results of the gas that isn't published are identical to the baseline's
+
+    The baseline has to be a run of the original workflow.
+    """
+    run, gases = request.config.getoption("--run"), request.config.getoption("--gas")
+    if run is None or (gases and UNPUBLISHED_GAS not in gases):
+        pytest.skip(f"{UNPUBLISHED_GAS} not requested")
+
+    run_interim = interim_dir(resolve_bundle(run), UNPUBLISHED_GAS)
+    if not run_interim.exists() and not gases:
+        pytest.skip(f"{UNPUBLISHED_GAS} not in {run}")
+
+    baseline_interim = resolve_bundle(request.config.getoption("--baseline")) / "data" / "interim"
+    run_file = run_interim / in_run
+    baseline_file = baseline_interim / in_baseline.format(f"single-concentration-projection_{UNPUBLISHED_GAS}")
+    if run_file.suffix == ".nc":
+        xr.testing.assert_identical(
+            xr.load_dataarray(run_file, use_cftime=True), xr.load_dataarray(baseline_file, use_cftime=True)
+        )
+    else:
+        pd.testing.assert_frame_equal(pd.read_feather(run_file), pd.read_feather(baseline_file), check_exact=True)

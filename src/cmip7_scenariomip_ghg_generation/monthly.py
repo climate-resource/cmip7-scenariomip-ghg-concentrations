@@ -45,6 +45,11 @@ def stitch_history(annual_mean: pd.DataFrame, historical: xr.DataArray, gas: str
         History (up to and including the first year of `annual_mean`), followed by the projections
     """
     overlap_year = annual_mean.columns.min()
+    last_historical_year = int(historical["time"].dt.year.max())
+    if last_historical_year != overlap_year:
+        msg = f"{gas}: historical data ends in {last_historical_year}, expected {overlap_year}"
+        raise ValueError(msg)
+
     np.testing.assert_allclose(
         historical.sel(time=historical["time"].dt.year == overlap_year).values.squeeze(),
         annual_mean.loc[:, overlap_year],

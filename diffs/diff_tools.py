@@ -201,11 +201,11 @@ def esgf_ready_root(bundle: Path) -> Path:
     Returns
     -------
     :
-        `bundle/data/processed/esgf-ready` if it exists, otherwise `bundle`
+        `bundle/data/processed/esgf-ready` if this is a run, otherwise `bundle`
     """
-    run_layout = bundle / "data" / "processed" / "esgf-ready"
-    if run_layout.is_dir():
-        return run_layout
+    # A run always has a data folder, but it might not have any ESGF-ready files
+    if (bundle / "data").is_dir():
+        return bundle / "data" / "processed" / "esgf-ready"
 
     return bundle
 

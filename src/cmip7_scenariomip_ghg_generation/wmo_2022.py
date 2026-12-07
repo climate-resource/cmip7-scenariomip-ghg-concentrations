@@ -1,14 +1,12 @@
 """
-Annual-mean concentrations from WMO (2022)
+Gases that are based on WMO (2022)
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
-import xarray as xr
 
 from cmip7_scenariomip_ghg_generation.references import (
     MEINSHAUSEN_ET_AL_SCENARIOS,
@@ -27,20 +25,30 @@ GASES = (
     "ch3br",
     "ch3ccl3",
     "ch3cl",
+    "halon1202",
     "halon1211",
     "halon1301",
     "halon2402",
 )
 """Gases that use WMO (2022) and have been ported"""
 
+GASES_WITHOUT_HISTORY = ("halon1202",)
+"""
+Gases without historical data in CMIP7
+
+Without history there is no seasonality or latitudinal gradient, so we don't publish these.
+We only need them because MAGICC needs their emissions.
+"""
+
+GASES_WITH_NEGATIVE_EMISSIONS = ("halon1202",)
+"""
+Gases for which all negative inverse emissions are set to zero
+
+Their data is rounded so coarsely that it sometimes drops faster than the gas can decay.
+"""
+
 REFERENCES = (NICHOLLS_ET_AL_HISTORICAL, NICHOLLS_ET_AL_SCENARIOS, MEINSHAUSEN_ET_AL_SCENARIOS, WMO_2022)
 """References that apply to these gases (both for the scenarios and their extensions)"""
-
-LAST_HISTORICAL_YEAR = 2022
-"""Last year we expect in the historical concentrations"""
-
-SCENARIO = "all"
-"""Scenario name to use: there is only one projection, which applies to all scenarios"""
 
 
 def clean(raw_file: Path) -> pd.DataFrame:
@@ -68,61 +76,3 @@ def clean(raw_file: Path) -> pd.DataFrame:
         .set_index("ghg", append=True)["value"]
         .unstack("year")
     )
-
-
-def to_mid_year(cleaned: pd.DataFrame, gas: str) -> pd.DataFrame:
-    """
-    Get a gas' values on the middle of each year, i.e. annual means
-
-    Parameters
-    ----------
-    cleaned
-        Cleaned data, on 1 January
-
-    gas
-        Gas to get
-
-    Returns
-    -------
-    :
-        Values for the middle of each year
-    """
-    start_year = cleaned.loc[cleaned.index.get_level_values("ghg") == gas]
-    mid_year = (start_year + start_year.shift(-1, axis="columns")) / 2.0
-    # Super basic extrapolation, will be fine as it is for 2500
-    mid_year[2500] = 2 * mid_year[2499] - mid_year[2498]
-
-    return mid_year
-
-
-def create_annual_mean(mid_year: pd.DataFrame, historical: xr.DataArray) -> pd.DataFrame:
-    """
-    Create annual means, from the last historical year onwards
-
-    Parameters
-    ----------
-    mid_year
-        Values for the middle of each year
-
-    historical
-        Historical annual-mean, global-mean concentrations (only used to check that the two line up)
-
-    Returns
-    -------
-    :
-        Annual means, with years as columns and (unit, ghg, scenario) as index
-    """
-    last_historical_year = int(historical["time"].dt.year.max())
-    if last_historical_year != LAST_HISTORICAL_YEAR:
-        msg = f"Historical data ends in {last_historical_year}, expected {LAST_HISTORICAL_YEAR}"
-        raise ValueError(msg)
-
-    np.testing.assert_allclose(
-        historical.sel(time=historical["time"].dt.year == last_historical_year),
-        mid_year.loc[:, last_historical_year],
-        rtol=2e-3,
-    )
-
-    with_scenario = pd.concat({SCENARIO: mid_year}, names=["scenario"]).reorder_levels(["unit", "ghg", "scenario"])
-
-    return with_scenario.loc[:, last_historical_year:]

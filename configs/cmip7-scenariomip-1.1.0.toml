@@ -18,6 +18,7 @@ gases = [
     "ch3br",
     "ch3ccl3",
     "ch3cl",
+    "halon1202",
     "halon1211",
     "halon1301",
     "halon2402",
