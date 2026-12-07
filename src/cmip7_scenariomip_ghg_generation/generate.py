@@ -22,12 +22,16 @@ from cmip7_scenariomip_ghg_generation import (
     monthly,
     seasonality,
     single_projection,
+    western_et_al_2024,
     wmo_2022,
 )
 from cmip7_scenariomip_ghg_generation.config import Config, ConfigError, interim_dir, load_config
 from cmip7_scenariomip_ghg_generation.references import ReferenceInfo
 
 logger = logging.getLogger(__name__)
+
+HISTORICAL_FILE_PATTERN = "{gas}_*_gm_1750-*.nc"
+"""Name of a gas' historical concentrations file (used to find it in a local folder)"""
 
 
 @dataclass(frozen=True)
@@ -67,7 +71,7 @@ def generate(config_file: Path) -> Path:
         The run's output folder already exists
     """
     config = load_config(config_file)
-    if unsupported := [gas for gas in config.run.gases if gas not in wmo_2022.GASES]:
+    if unsupported := [gas for gas in config.run.gases if gas not in (*wmo_2022.GASES, *western_et_al_2024.GASES)]:
         msg = f"[run] gases: not supported (yet): {', '.join(unsupported)}"
         raise ConfigError(msg)
 
@@ -82,7 +86,10 @@ def generate(config_file: Path) -> Path:
     shutil.copyfile(config_file, config.bundle / "config.toml")
 
     for gas in config.run.gases:
-        generate_wmo_2022_gas(gas, config, cvs)
+        if gas in wmo_2022.GASES:
+            generate_wmo_2022_gas(gas, config, cvs)
+        else:
+            generate_western_et_al_2024_gas(gas, config, cvs)
 
     return config.bundle
 
@@ -102,25 +109,48 @@ def generate_wmo_2022_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     cvs
         Controlled vocabularies (CVs)
     """
-    projection = _project_wmo_2022(gas, config)
+    source = wmo_2022.read(inputs.get_file(config.inputs.wmo_2022, config.run.downloads))
+    projection = _project(gas, source, config)
     # The other steps need information from the history
     if gas not in wmo_2022.GASES_WITHOUT_HISTORY:
         _grid_and_write(projection, gas, wmo_2022.REFERENCES, config, cvs)
 
 
-def _project_wmo_2022(gas: str, config: Config) -> _Projection:
-    """Create the projection of a gas that is based on WMO (2022)"""
+def generate_western_et_al_2024_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
+    """
+    Generate all files for a gas that is based on Western et al. (2024)
+
+    Parameters
+    ----------
+    gas
+        Gas
+
+    config
+        Configuration
+
+    cvs
+        Controlled vocabularies (CVs)
+    """
+    source = western_et_al_2024.read(inputs.get_file(config.inputs.western_et_al_2024, config.run.downloads))
+    projection = _project(gas, western_et_al_2024.extend(source, gas), config)
+    _grid_and_write(projection, gas, western_et_al_2024.REFERENCES, config, cvs)
+
+
+def _project(gas: str, source: pd.DataFrame, config: Config) -> _Projection:
+    """Create the projection of a gas from its source data, which applies to all scenarios"""
     interim = interim_dir(config.bundle, gas)
 
     logger.info("%s: annual means", gas)
-    wmo_file = inputs.get_file(config.inputs.wmo_2022, config.run.downloads)
-    mid_year = single_projection.to_mid_year(wmo_2022.clean(wmo_file), gas)
+    mid_year = single_projection.to_mid_year(source, gas)
     annual_mean = mid_year.loc[:, single_projection.LAST_HISTORICAL_YEAR :]
     if gas in wmo_2022.GASES_WITHOUT_HISTORY:
         with_history = single_projection.extend_back_with_zeros(mid_year)
     else:
         historical_file = inputs.get_file_for_gas(
-            config.inputs.historical_concentrations, config.run.downloads, gas=gas, pattern=f"{gas}_*_gm_1750-*.nc"
+            config.inputs.historical_concentrations,
+            config.run.downloads,
+            gas=gas,
+            pattern=HISTORICAL_FILE_PATTERN.format(gas=gas),
         )
         with_history = monthly.stitch_history(annual_mean, xr.load_dataset(historical_file)[gas], gas)
 

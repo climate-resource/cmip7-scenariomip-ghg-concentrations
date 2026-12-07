@@ -17,6 +17,32 @@ SCENARIO = "all"
 """Scenario name to use, as the projection applies to all scenarios"""
 
 
+def to_table(raw: pd.DataFrame) -> pd.DataFrame:
+    """
+    Reshape source data from its raw format
+
+    Parameters
+    ----------
+    raw
+        Data as in the source files: a "Year" column and one column per gas (e.g. "CFC-11"), in ppt
+
+    Returns
+    -------
+    :
+        Values on 1 January, with years as columns and (unit, ghg) as index
+    """
+    # Not in the files, you just have to know this
+    raw = raw.assign(unit="ppt")
+
+    return (
+        raw.rename({c: c.lower().replace("-", "") for c in raw.columns}, axis="columns")
+        .set_index(["year", "unit"])
+        .melt(ignore_index=False, var_name="ghg")
+        .set_index("ghg", append=True)["value"]
+        .unstack("year")
+    )
+
+
 def to_mid_year(start_year: pd.DataFrame, gas: str) -> pd.DataFrame:
     """
     Get a gas' values on the middle of each year, i.e. annual means

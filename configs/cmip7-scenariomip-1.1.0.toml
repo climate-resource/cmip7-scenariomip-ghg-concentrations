@@ -22,6 +22,9 @@ gases = [
     "halon1211",
     "halon1301",
     "halon2402",
+    "hcfc22",
+    "hcfc141b",
+    "hcfc142b",
 ]
 output_root = "output-bundles"
 downloads = "new_data/raw/downloads"    # downloaded inputs, shared by all runs
@@ -50,6 +53,10 @@ h = { model = "GCAM 8s", scenario = "SSP3 - High Emissions" }
 # Spreadsheet with the WMO (2022) mixing ratios
 [inputs.wmo_2022]
 path = "data/raw/wmo-2022/MixingRatiosCMIP7_20250210.xlsx"
+
+# Zip file with the Western et al. (2024) projections (local `path`: the zip file)
+[inputs.western_et_al_2024]
+url = "https://zenodo.org/records/10782689/files/Projections.zip?download=1"
 
 # CMIP7 historical concentrations, annual global means ({gas} stands for each gas)
 # Local `path`: a folder with these files, any layout

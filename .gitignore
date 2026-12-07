@@ -171,4 +171,4 @@ new_data/
 # diagnostics: only the notebooks (jupytext .py), shared tools and README are tracked
 diagnostics/*
 !diagnostics/*.py
-!diagnostics/README.md
+!diagnostics/README*.md

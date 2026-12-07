@@ -91,6 +91,9 @@ class InputsConfig:
     wmo_2022: LocalInput | Download
     """Spreadsheet with the WMO (2022) mixing ratios"""
 
+    western_et_al_2024: LocalInput | Download
+    """Zip file with the Western et al. (2024) projections"""
+
     historical_concentrations: LocalInput | Download
     """CMIP7 historical concentrations"""
 

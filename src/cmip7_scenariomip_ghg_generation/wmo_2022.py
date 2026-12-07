@@ -14,6 +14,7 @@ from cmip7_scenariomip_ghg_generation.references import (
     NICHOLLS_ET_AL_SCENARIOS,
     WMO_2022,
 )
+from cmip7_scenariomip_ghg_generation.single_projection import to_table
 
 GASES = (
     "ccl4",
@@ -47,13 +48,19 @@ Gases for which all negative inverse emissions are set to zero
 Their data is rounded so coarsely that it sometimes drops faster than the gas can decay.
 """
 
+INPUT = "wmo_2022"
+"""Name of the input in the configuration"""
+
+INPUT_DESCRIPTION = "WMO (2022) projections"
+"""What the input data is"""
+
 REFERENCES = (NICHOLLS_ET_AL_HISTORICAL, NICHOLLS_ET_AL_SCENARIOS, MEINSHAUSEN_ET_AL_SCENARIOS, WMO_2022)
 """References that apply to these gases (both for the scenarios and their extensions)"""
 
 
-def clean(raw_file: Path) -> pd.DataFrame:
+def read(raw_file: Path) -> pd.DataFrame:
     """
-    Clean the WMO (2022) spreadsheet
+    Read the WMO (2022) spreadsheet
 
     Parameters
     ----------
@@ -65,14 +72,4 @@ def clean(raw_file: Path) -> pd.DataFrame:
     :
         Mixing ratios on 1 January, with years as columns and (unit, ghg) as index
     """
-    raw = pd.read_excel(raw_file)
-    # Not in the file, you just have to know this
-    raw["unit"] = "ppt"
-
-    return (
-        raw.rename({c: c.lower().replace("-", "") for c in raw.columns}, axis="columns")
-        .set_index(["year", "unit"])
-        .melt(ignore_index=False, var_name="ghg")
-        .set_index("ghg", append=True)["value"]
-        .unstack("year")
-    )
+    return to_table(pd.read_excel(raw_file))

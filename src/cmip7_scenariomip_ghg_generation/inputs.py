@@ -150,10 +150,31 @@ def _existing(path: Path) -> Path:
     return path
 
 
+def download_path(url: str, downloads: Path) -> Path:
+    """
+    Get where a download is (or will be) saved
+
+    Parameters
+    ----------
+    url
+        URL of the file
+
+    downloads
+        Folder for downloads
+
+    Returns
+    -------
+    :
+        Path of the downloaded file
+    """
+    parsed = urlparse(url)
+
+    return downloads / parsed.netloc / parsed.path.lstrip("/")
+
+
 def _download(url: str, downloads: Path) -> Path:
     """Download a file, if it isn't there yet"""
-    parsed = urlparse(url)
-    out = downloads / parsed.netloc / parsed.path.lstrip("/")
+    out = download_path(url, downloads)
     if not out.exists():
         logger.info("downloading %s", url)
         # Only moves the file into place once the download is complete
