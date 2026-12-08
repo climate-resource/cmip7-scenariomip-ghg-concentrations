@@ -18,7 +18,18 @@ from cmip7_scenariomip_ghg_generation.references import (
 )
 from cmip7_scenariomip_ghg_generation.units import Q, get_only
 
-GASES = ("sf6",)
+GASES = (
+    "c2f6",
+    "c3f8",
+    "cf4",
+    "ch2cl2",
+    "chcl3",
+    "hfc143a",
+    "hfc227ea",
+    "hfc236fa",
+    "nf3",
+    "sf6",
+)
 """Gases that use the one-box model and have been ported"""
 
 INPUT = "scenario_emissions"

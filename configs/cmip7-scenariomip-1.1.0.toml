@@ -25,6 +25,15 @@ gases = [
     "hcfc22",
     "hcfc141b",
     "hcfc142b",
+    "c2f6",
+    "c3f8",
+    "cf4",
+    "ch2cl2",
+    "chcl3",
+    "hfc143a",
+    "hfc227ea",
+    "hfc236fa",
+    "nf3",
     "sf6",
 ]
 output_root = "output-bundles"
