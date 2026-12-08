@@ -20,11 +20,9 @@ import diagnostic_tools as dt
 
 # %%
 RUN_ID = "cmip7-scenariomip-1.1.0"
-# Scenario shown in the plots that show only one: vl, ln, l, ml, m, hl or h
-SCENARIO = "m"
 
 # %%
-interim = dt.load_interim(RUN_ID, gas="c2f6", scenario=SCENARIO)
+interim = dt.load_interim(RUN_ID, gas="c2f6")
 
 # %%
 dt.print_input_data(interim)
@@ -57,7 +55,9 @@ dt.plot_monthly_mean(interim)
 # ## Seasonality
 
 # %%
-dt.plot_seasonality(interim)
+# Scenario to show: vl, ln, l, ml, m, hl or h
+scenario = "m"
+dt.plot_seasonality(interim, scenario=scenario)
 
 # %% [markdown]
 # ## Strength of latitudinal gradient
@@ -89,4 +89,6 @@ dt.plot_latitudinal_gradient(interim, emissions="scenario-emissions")
 # ## Gridded concentrations
 
 # %%
-dt.plot_gridded(interim)
+# Scenario to show: vl, ln, l, ml, m, hl or h
+scenario = "m"
+dt.plot_gridded(interim, scenario=scenario)

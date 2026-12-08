@@ -36,9 +36,6 @@ class Interim:
     bundle: Path
     """Output folder of the run"""
 
-    scenario: str | None
-    """Scenario to show in plots that show only one (not needed if the gas has a single projection)"""
-
     @property
     def folder(self) -> Path:
         """Folder with the data"""
@@ -56,22 +53,27 @@ class Interim:
         """Load gridded or monthly data with only one variable"""
         return xr.load_dataarray(self.folder / f"{name}.nc", use_cftime=True)
 
-    def select_scenario(self, data: xr.DataArray) -> xr.DataArray:
-        """Select the scenario to show, from data with several scenarios"""
-        if "scenario" not in data.dims:
-            return data
 
-        if data["scenario"].size == 1:
-            return data.squeeze("scenario")
+def _select_scenario(data: xr.DataArray, scenario: str | None) -> tuple[xr.DataArray, str]:
+    """
+    Select the scenario to show, from data with one or several scenarios
 
-        if self.scenario is None:
-            msg = f"{self.gas} has one projection per scenario: pass a scenario to `load_interim`"
-            raise ValueError(msg)
+    Returns the selected data and text saying which scenario is shown (empty if there is only one)
+    """
+    if "scenario" not in data.dims:
+        return data, ""
 
-        return data.sel(scenario=self.scenario)
+    if data["scenario"].size == 1:
+        return data.squeeze("scenario"), ""
+
+    if scenario is None:
+        msg = f"This gas has one projection per scenario, so choose which to show: {data['scenario'].values}"
+        raise ValueError(msg)
+
+    return data.sel(scenario=scenario), f", scenario {scenario}"
 
 
-def load_interim(run_id: str, gas: str, scenario: str | None = None) -> Interim:
+def load_interim(run_id: str, gas: str) -> Interim:
     """
     Get access to the intermediate data of a run
 
@@ -83,15 +85,12 @@ def load_interim(run_id: str, gas: str, scenario: str | None = None) -> Interim:
     gas
         Gas
 
-    scenario
-        Scenario to show in plots that show only one (not needed if the gas has a single projection)
-
     Returns
     -------
     :
         Intermediate data
     """
-    return Interim(gas=gas, bundle=REPO_ROOT / "output-bundles" / run_id, scenario=scenario)
+    return Interim(gas=gas, bundle=REPO_ROOT / "output-bundles" / run_id)
 
 
 def print_input_data(interim: Interim) -> None:
@@ -303,7 +302,7 @@ def plot_monthly_mean(interim: Interim) -> None:
     plt.show()
 
 
-def plot_seasonality(interim: Interim) -> None:
+def plot_seasonality(interim: Interim, scenario: str | None = None) -> None:
     """
     Plot the seasonality at selected latitudes
 
@@ -314,6 +313,9 @@ def plot_seasonality(interim: Interim) -> None:
     ----------
     interim
         Intermediate data
+
+    scenario
+        Scenario to show in the plot by month (only needed if the gas has one projection per scenario)
     """
     seasonality = interim.load_array("seasonality")
     latitudes = [-82.5, -22.5, 7.5, 82.5]
@@ -333,7 +335,9 @@ def plot_seasonality(interim: Interim) -> None:
     fig, axes = plt.subplots(2, 2, figsize=(10, 7), sharex=True, constrained_layout=True)
     for lat, ax in zip(latitudes, axes.flat):
         for start, colour in zip(decades, colours):
-            decade = interim.select_scenario(seasonality.sel(lat=lat, year=slice(start, start + 9)).mean("year"))
+            decade, shown = _select_scenario(
+                seasonality.sel(lat=lat, year=slice(start, start + 9)).mean("year"), scenario
+            )
             ax.plot(decade["month"], decade.values, color=colour, label=f"{start}-{start + 9}")
 
         ax.axhline(0.0, color="gray", linewidth=0.5)
@@ -346,7 +350,6 @@ def plot_seasonality(interim: Interim) -> None:
         ax.set_xlabel("month")
 
     axes[0, 1].legend(title="10-year average", fontsize="small", loc="upper left", bbox_to_anchor=(1.02, 1))
-    shown = f", scenario {interim.scenario}" if seasonality["scenario"].size > 1 else ""
     fig.suptitle(f"{interim.gas}, seasonality by month{shown}")
     plt.show()
 
@@ -440,7 +443,7 @@ def plot_latitudinal_gradient(interim: Interim, emissions: str = "inverse-emissi
     plt.show()
 
 
-def plot_gridded(interim: Interim) -> None:
+def plot_gridded(interim: Interim, scenario: str | None = None) -> None:
     """
     Plot the gridded concentrations
 
@@ -448,14 +451,11 @@ def plot_gridded(interim: Interim) -> None:
     ----------
     interim
         Intermediate data
+
+    scenario
+        Scenario to show (only needed if the gas has one projection per scenario)
     """
-    all_scenarios = interim.load_array("zonal-monthly")
-    zonal = interim.select_scenario(all_scenarios)
-    shown = (
-        f", scenario {interim.scenario}"
-        if "scenario" in all_scenarios.dims and all_scenarios["scenario"].size > 1
-        else ""
-    )
+    zonal, shown = _select_scenario(interim.load_array("zonal-monthly"), scenario)
     last_historical_year = _last_historical_year(interim)
 
     def mark(ax: plt.Axes) -> None:

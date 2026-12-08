@@ -58,13 +58,10 @@ dt.plot_monthly_mean(interim)
 #
 # They are not published. They are used
 #
-# - as input to MAGICC: the inverse emissions of all 16 gases with a single projection
-#   go into the emission scenarios that MAGICC runs.
-#   MAGICC's output is then used for the projections of these 28 gases:
-#
-# co2, ch4, n2o, c2f6, c3f8, c4f10, c5f12, c6f14, c7f16, c8f18, cc4f8, cf4, ch2cl2, chcl3,
-# hfc125, hfc134a, hfc143a, hfc152a, hfc227ea, hfc23, hfc236fa, hfc245fa, hfc32, hfc365mfc, hfc4310mee,
-# nf3, sf6, so2f2
+# - in the original workflow, also as a check of the emission scenarios that MAGICC runs:
+#   the emissions team's scenarios must agree with these inverse emissions (up to 2100).
+#   MAGICC itself runs on the emissions team's scenarios, not on these emissions.
+#   This check hasn't been ported yet.
 
 # %%
 dt.plot_inverse_emissions(interim)
