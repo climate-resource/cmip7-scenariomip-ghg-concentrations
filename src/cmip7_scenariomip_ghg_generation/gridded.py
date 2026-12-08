@@ -21,6 +21,14 @@ from cmip7_scenariomip_ghg_generation.xarray_helpers import (
 MAX_ITERATIONS = 10
 """Maximum number of iterations to use when getting rid of unphysical values"""
 
+GASES_WITH_EXTRA_GRADIENT_ADJUSTMENT = ("hfc125",)
+"""
+Gases whose latitudinal gradient is scaled down further where global mean, seasonality and gradient add up to negative
+
+For other gases, such negative values are an error. The original workflow allows this adjustment only for a list
+of gases, with the comment "I haven't thought this through for other gases".
+"""
+
 
 @dataclass(frozen=True)
 class GriddedConcentrations:
@@ -91,6 +99,14 @@ def combine(  # noqa: PLR0913
 
     seasonality_ym = _remove_unphysical_seasonality(global_mean, seasonality_ym)
     gradient = _remove_unphysical_gradient(global_mean, gradient)
+    combined = global_mean + seasonality_ym + gradient
+    combined = combined.sel(year=gradient["year"] >= start_year)
+    if combined.min() < 0:
+        if gas not in GASES_WITH_EXTRA_GRADIENT_ADJUSTMENT:
+            msg = f"{gas}: negative concentrations, {combined.min().data}"
+            raise NotImplementedError(msg)
+
+        gradient = _reduce_gradient_where_sum_negative(global_mean + seasonality_ym, gradient, combined)
 
     np.testing.assert_allclose(seasonality_ym.mean("month").data.m, 0.0, atol=1e-5)
     np.testing.assert_allclose(calculate_cos_lat_weighted_mean_latitude_only(gradient).data.m, 0.0, atol=1e-8)
@@ -102,9 +118,8 @@ def combine(  # noqa: PLR0913
         raise ValueError(msg)
 
     if combined.min() < 0:
-        # Notebook 1100 has a further adjustment for some of the MAGICC-based gases, to be ported with them
         msg = f"{gas}: negative concentrations, {combined.min().data}"
-        raise NotImplementedError(msg)
+        raise ValueError(msg)
 
     return convert_year_month_to_time(combined, day=15)
 
@@ -181,3 +196,25 @@ def _remove_unphysical_gradient(global_mean: xr.DataArray, gradient: xr.DataArra
 
     msg = "Need more iterations to get rid of rounding errors"
     raise RuntimeError(msg)
+
+
+def _reduce_gradient_where_sum_negative(
+    without_gradient: xr.DataArray, gradient: xr.DataArray, combined: xr.DataArray
+) -> xr.DataArray:
+    """Scale the latitudinal gradient down in years where global mean, seasonality and gradient add up to negative"""
+    unphysical_years = combined.where(combined < 0, drop=True)["year"]
+
+    # Iterate to avoid rounding errors
+    for _ in range(MAX_ITERATIONS):
+        negative_only = xr.where(gradient < 0, gradient, 0.0)
+        scale_factor = (without_gradient / np.absolute(negative_only)).min(["month", "lat"])
+        scale_factor = xr.where(scale_factor.isnull() | np.isinf(scale_factor), 1.0, scale_factor)
+        scale_factor = xr.where(scale_factor["year"].isin(unphysical_years), scale_factor, 1.0)
+        if ((scale_factor >= 1.0) | (without_gradient == 0.0)).all():
+            break
+
+        gradient = gradient * scale_factor
+
+    # Like the original workflow, carry on even if this hasn't converged:
+    # remaining negative values are caught when the parts are added up
+    return gradient

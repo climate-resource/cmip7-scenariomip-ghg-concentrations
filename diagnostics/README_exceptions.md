@@ -1,0 +1,31 @@
+# Exceptions: one-box gases
+
+Gases that are projected with the one-box model but need special handling.
+All of these come from the original workflow; the port keeps them so that the results stay identical.
+They are listed here to discuss with colleagues whether they are still the right choices.
+
+## c4f10, c5f12, c6f14, c7f16, cc4f8: no seasonality
+
+The historical data has no seasonal cycle for these gases
+(there is no `<gas>_observational-network_seasonality.nc` in the Zenodo archive,
+and their historical seasonality is exactly zero).
+So their projections have no seasonality either.
+
+Status: ported, identical to the original workflow.
+
+## hfc125: extra negative-value adjustment
+
+When the global mean, seasonality and latitudinal gradient are added up,
+some latitudes can end up with negative concentrations.
+For all gases, the latitudinal gradient is first scaled down where it alone would cause negative values.
+For hfc125, a second adjustment then scales the gradient down further
+in years where the sum of all three is still negative.
+
+The original code allows this second adjustment only for
+hfc125, hfc134a, hfc152a, hfc245fa, hfc32, hfc4310mee and so2f2,
+with the comment "I haven't thought this through for other gases".
+For any other gas, negative values are an error.
+In the port, the list is `GASES_WITH_EXTRA_GRADIENT_ADJUSTMENT` in `gridded.py`;
+gases are added to it as they are ported.
+
+Status: ported, identical to the original workflow.
