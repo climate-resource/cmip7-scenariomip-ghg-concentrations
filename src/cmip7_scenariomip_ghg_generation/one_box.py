@@ -33,6 +33,7 @@ GASES = (
     "hfc143a",
     "hfc227ea",
     "hfc236fa",
+    "hfc4310mee",
     "nf3",
     "sf6",
     "so2f2",

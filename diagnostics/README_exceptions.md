@@ -37,3 +37,21 @@ The same second adjustment of the latitudinal gradient as for hfc125 (see above)
 It is needed in scenarios ln and vl.
 
 Status: ported, identical to the original workflow.
+
+## hfc4310mee: different names, and extra negative-value adjustment
+
+The gas has a different name in each dataset:
+
+- emissions file: variable `Emissions|HFC|HFC43-10`, unit `kt HFC4310/yr`
+- after renaming to the names used in the workflow: `Emissions|HFC4310mee`
+- concentrations: `hfc4310mee`
+
+The latitudinal gradient is scaled with the emissions, which are found by their unit.
+So, like the original workflow, the port looks for `hfc4310` instead of `hfc4310mee` in the unit
+(`NAMES_IN_UNITS` in `inverse_emissions.py`).
+The molecular mass in `constants.py` also uses `HFC4310` as unit.
+
+It also needs the same second adjustment of the latitudinal gradient as hfc125 (see above),
+in all 7 scenarios.
+
+Status: ported, identical to the original workflow.

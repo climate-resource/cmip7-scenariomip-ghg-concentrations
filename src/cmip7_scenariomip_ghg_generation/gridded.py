@@ -21,7 +21,7 @@ from cmip7_scenariomip_ghg_generation.xarray_helpers import (
 MAX_ITERATIONS = 10
 """Maximum number of iterations to use when getting rid of unphysical values"""
 
-GASES_WITH_EXTRA_GRADIENT_ADJUSTMENT = ("hfc125", "so2f2")
+GASES_WITH_EXTRA_GRADIENT_ADJUSTMENT = ("hfc125", "hfc4310mee", "so2f2")
 """
 Gases whose latitudinal gradient is scaled down further where global mean, seasonality and gradient add up to negative
 

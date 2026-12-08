@@ -26,6 +26,9 @@ RESOLUTION_INCREASE = 30
 SMALL_VALUE = 1e-8
 """Emissions (in concentration units per year) smaller than this are set to zero"""
 
+NAMES_IN_UNITS = {"hfc4310mee": "hfc4310"}
+"""Names of gases in emissions units, where they differ from the gas name"""
+
 SMALL_NEGATIVE_FRACTION = 0.1
 """Negative emissions smaller than this fraction of the maximum emissions are set to zero"""
 
@@ -115,7 +118,9 @@ def get_mass_emissions(emissions: pd.DataFrame, gas: str) -> pd.DataFrame:
     :
         Emissions in mass units (these are the units that include the gas, e.g. tCCl4 / yr)
     """
-    return emissions.loc[emissions.index.get_level_values("unit").str.lower().str.contains(gas)]
+    name_in_unit = NAMES_IN_UNITS.get(gas, gas)
+
+    return emissions.loc[emissions.index.get_level_values("unit").str.lower().str.contains(name_in_unit)]
 
 
 def _interpolate_to_high_resolution(
