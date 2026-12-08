@@ -25,6 +25,7 @@ gases = [
     "hcfc22",
     "hcfc141b",
     "hcfc142b",
+    "sf6",
 ]
 output_root = "output-bundles"
 downloads = "new_data/raw/downloads"    # downloaded inputs, shared by all runs
@@ -46,6 +47,9 @@ m = { model = "IMAGE 3.4", scenario = "SSP2 - Medium Emissions" }
 hl = { model = "WITCH 6.0", scenario = "SSP5 - Medium-Low Emissions_a" }
 h = { model = "GCAM 8s", scenario = "SSP3 - High Emissions" }
 
+[scenario_emissions]
+harmonisation_year = 2023               # year in which the scenarios are harmonised to historical emissions
+
 # Inputs: each one is either downloaded (`url`) or local (`path`).
 # To use local data, replace the `url` line with a `path` line.
 # Don't edit downloaded files, they are shared by all runs.
@@ -57,6 +61,10 @@ path = "data/raw/wmo-2022/MixingRatiosCMIP7_20250210.xlsx"
 # Zip file with the Western et al. (2024) projections (local `path`: the zip file)
 [inputs.western_et_al_2024]
 url = "https://zenodo.org/records/10782689/files/Projections.zip?download=1"
+
+# Emission scenarios and historical emissions, from the emissions team (local only)
+[inputs.scenario_emissions]
+path = "data/raw/input-scenarios/202603251220_202512071232_202511040855_202511040855_complete-emissions.csv"
 
 # CMIP7 historical concentrations, annual global means ({gas} stands for each gas)
 # Local `path`: a folder with these files, any layout

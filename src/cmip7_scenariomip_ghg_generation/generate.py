@@ -20,13 +20,16 @@ from cmip7_scenariomip_ghg_generation import (
     inverse_emissions,
     latitudinal_gradient,
     monthly,
+    one_box,
+    scenario_emissions,
     seasonality,
     single_projection,
     western_et_al_2024,
     wmo_2022,
 )
 from cmip7_scenariomip_ghg_generation.config import Config, ConfigError, interim_dir, load_config
-from cmip7_scenariomip_ghg_generation.references import ReferenceInfo
+from cmip7_scenariomip_ghg_generation.references import SCENARIO_REFERENCES, ReferenceInfo
+from cmip7_scenariomip_ghg_generation.units import get_only
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +48,7 @@ class _Projection:
     """Monthly means, history and projection"""
 
     emissions: pd.DataFrame
-    """Inverse emissions"""
+    """Emissions with which the latitudinal gradient is scaled"""
 
 
 def generate(config_file: Path) -> Path:
@@ -71,7 +74,8 @@ def generate(config_file: Path) -> Path:
         The run's output folder already exists
     """
     config = load_config(config_file)
-    if unsupported := [gas for gas in config.run.gases if gas not in (*wmo_2022.GASES, *western_et_al_2024.GASES)]:
+    supported = (*wmo_2022.GASES, *western_et_al_2024.GASES, *one_box.GASES)
+    if unsupported := [gas for gas in config.run.gases if gas not in supported]:
         msg = f"[run] gases: not supported (yet): {', '.join(unsupported)}"
         raise ConfigError(msg)
 
@@ -88,8 +92,10 @@ def generate(config_file: Path) -> Path:
     for gas in config.run.gases:
         if gas in wmo_2022.GASES:
             generate_wmo_2022_gas(gas, config, cvs)
-        else:
+        elif gas in western_et_al_2024.GASES:
             generate_western_et_al_2024_gas(gas, config, cvs)
+        else:
+            generate_one_box_gas(gas, config, cvs)
 
     return config.bundle
 
@@ -113,7 +119,7 @@ def generate_wmo_2022_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     projection = _project(gas, source, config)
     # The other steps need information from the history
     if gas not in wmo_2022.GASES_WITHOUT_HISTORY:
-        _grid_and_write(projection, gas, wmo_2022.REFERENCES, config, cvs)
+        _grid_and_write(projection, gas, _same_references(wmo_2022.REFERENCES, config), config, cvs)
 
 
 def generate_western_et_al_2024_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
@@ -133,7 +139,52 @@ def generate_western_et_al_2024_gas(gas: str, config: Config, cvs: Input4MIPsCVs
     """
     source = western_et_al_2024.read(inputs.get_file(config.inputs.western_et_al_2024, config.run.downloads))
     projection = _project(gas, western_et_al_2024.extend(source, gas), config)
-    _grid_and_write(projection, gas, western_et_al_2024.REFERENCES, config, cvs)
+    _grid_and_write(projection, gas, _same_references(western_et_al_2024.REFERENCES, config), config, cvs)
+
+
+def generate_one_box_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
+    """
+    Generate all files for a gas that is projected with a one-box model
+
+    Parameters
+    ----------
+    gas
+        Gas
+
+    config
+        Configuration
+
+    cvs
+        Controlled vocabularies (CVs)
+    """
+    interim = interim_dir(config.bundle, gas)
+
+    logger.info("%s: scenario emissions", gas)
+    all_emissions = scenario_emissions.read(inputs.get_file(config.inputs.scenario_emissions, config.run.downloads))
+    emissions = scenario_emissions.get_gas(
+        scenario_emissions.get_scenarios(all_emissions, config.scenarios, config.scenario_emissions.harmonisation_year),
+        gas,
+    )
+    _save(emissions, interim / "scenario-emissions.feather")
+
+    logger.info("%s: annual means", gas)
+    historical = _load_historical(gas, config)
+    annual_mean = one_box.project(emissions, historical, gas)
+    _save(annual_mean, interim / "annual-mean.feather")
+
+    projection = _Projection(
+        annual_mean=annual_mean,
+        monthly_mean=_create_monthly_mean(monthly.stitch_history(annual_mean, historical, gas), gas, config),
+        emissions=emissions,
+    )
+    references = {
+        name: (
+            (SCENARIO_REFERENCES[(scenario.model, name)], *one_box.REFERENCES),
+            (SCENARIO_REFERENCES[(scenario.model, name)], *one_box.REFERENCES, *one_box.REFERENCES_EXTENSIONS),
+        )
+        for name, scenario in config.scenarios.items()
+    }
+    _grid_and_write(projection, gas, references, config, cvs)
 
 
 def _project(gas: str, source: pd.DataFrame, config: Config) -> _Projection:
@@ -146,21 +197,11 @@ def _project(gas: str, source: pd.DataFrame, config: Config) -> _Projection:
     if gas in wmo_2022.GASES_WITHOUT_HISTORY:
         with_history = single_projection.extend_back_with_zeros(mid_year)
     else:
-        historical_file = inputs.get_file_for_gas(
-            config.inputs.historical_concentrations,
-            config.run.downloads,
-            gas=gas,
-            pattern=HISTORICAL_FILE_PATTERN.format(gas=gas),
-        )
-        with_history = monthly.stitch_history(annual_mean, xr.load_dataset(historical_file)[gas], gas)
+        with_history = monthly.stitch_history(annual_mean, _load_historical(gas, config), gas)
 
     _save(mid_year, interim / "mid-year.feather")
     _save(annual_mean, interim / "annual-mean.feather")
-    _save(with_history, interim / "annual-mean-with-history.feather")
-
-    logger.info("%s: monthly means", gas)
-    monthly_mean = monthly.create_monthly_mean(with_history, single_projection.LAST_HISTORICAL_YEAR, gas)
-    _save(monthly_mean, interim / "monthly-mean.nc")
+    monthly_mean = _create_monthly_mean(with_history, gas, config)
 
     logger.info("%s: inverse emissions", gas)
     emissions = inverse_emissions.calculate(
@@ -171,10 +212,48 @@ def _project(gas: str, source: pd.DataFrame, config: Config) -> _Projection:
     return _Projection(annual_mean=annual_mean, monthly_mean=monthly_mean, emissions=emissions)
 
 
+def _load_historical(gas: str, config: Config) -> xr.DataArray:
+    """Load a gas' historical annual-mean, global-mean concentrations"""
+    historical_file = inputs.get_file_for_gas(
+        config.inputs.historical_concentrations,
+        config.run.downloads,
+        gas=gas,
+        pattern=HISTORICAL_FILE_PATTERN.format(gas=gas),
+    )
+
+    return xr.load_dataset(historical_file)[gas]
+
+
+def _create_monthly_mean(with_history: pd.DataFrame, gas: str, config: Config) -> xr.DataArray:
+    """Create monthly means from annual means (history and projections)"""
+    interim = interim_dir(config.bundle, gas)
+    _save(with_history, interim / "annual-mean-with-history.feather")
+
+    logger.info("%s: monthly means", gas)
+    monthly_mean = monthly.create_monthly_mean(with_history, single_projection.LAST_HISTORICAL_YEAR, gas)
+    _save(monthly_mean, interim / "monthly-mean.nc")
+
+    return monthly_mean
+
+
+_References = dict[str, tuple[tuple[ReferenceInfo, ...], tuple[ReferenceInfo, ...]]]
+"""References by CMIP scenario name: those for the scenario, and those for its extension"""
+
+
+def _same_references(references: tuple[ReferenceInfo, ...], config: Config) -> _References:
+    """Use the same references for every scenario and extension"""
+    return {name: (references, references) for name in config.scenarios}
+
+
 def _grid_and_write(
-    projection: _Projection, gas: str, references: tuple[ReferenceInfo, ...], config: Config, cvs: Input4MIPsCVs
+    projection: _Projection, gas: str, references: _References, config: Config, cvs: Input4MIPsCVs
 ) -> None:
-    """Create gridded concentrations from a projection and write the ESGF-ready files"""
+    """
+    Create gridded concentrations from a projection and write the ESGF-ready files
+
+    The projection either has one scenario per CMIP scenario,
+    or a single one which then applies to all CMIP scenarios.
+    """
     interim = interim_dir(config.bundle, gas)
     historical_interim = inputs.get_extracted_archive(config.inputs.historical_interim, config.run.downloads)
 
@@ -188,27 +267,35 @@ def _grid_and_write(
     )
     _save(gradient, interim / "latitudinal-gradient.nc")
 
-    logger.info("%s: gridded concentrations", gas)
-    zonal_monthly = gridded.combine(
-        projection.monthly_mean,
-        seasonal,
-        gradient,
-        scenario=projection.monthly_mean["scenario"].item(),
-        start_year=config.esgf.files_start_year,
-        gas=gas,
-    )
-    concentrations = gridded.create_all_grids(zonal_monthly)
-    _save(zonal_monthly.pint.dequantify().rename(gas), interim / "zonal-monthly.nc")
+    projection_scenarios = list(projection.monthly_mean["scenario"].values)
+    zonal_monthly = {}
+    for projection_scenario in projection_scenarios:
+        logger.info("%s: gridded concentrations for %s", gas, projection_scenario)
+        zonal_monthly[projection_scenario] = gridded.combine(
+            projection.monthly_mean,
+            seasonal,
+            gradient,
+            scenario=projection_scenario,
+            start_year=config.esgf.files_start_year,
+            gas=gas,
+        )
 
-    # There is only one projection, so the data is the same for all scenarios
+    _save(
+        xr.concat(
+            [v.pint.dequantify().assign_coords(scenario=k) for k, v in zonal_monthly.items()], dim="scenario"
+        ).rename(gas),
+        interim / "zonal-monthly.nc",
+    )
+
     for scenario in config.scenarios:
+        projection_scenario = scenario if scenario in zonal_monthly else get_only(projection_scenarios, "projection")
         logger.info("%s: writing files for %s", gas, scenario)
         esgf_files.write(
-            concentrations,
+            gridded.create_all_grids(zonal_monthly[projection_scenario]),
             gas=gas,
             scenario=scenario,
-            references=references,
-            references_extension=references,
+            references=references[scenario][0],
+            references_extension=references[scenario][1],
             esgf=config.esgf,
             cvs=cvs,
             out_dir=config.bundle / "data" / "processed" / "esgf-ready",

@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from cmip7_scenariomip_ghg_generation import western_et_al_2024, wmo_2022
+from cmip7_scenariomip_ghg_generation import one_box, western_et_al_2024, wmo_2022
 from cmip7_scenariomip_ghg_generation.config import REPO_ROOT, Download, LocalInput, interim_dir, load_config
 from cmip7_scenariomip_ghg_generation.constants import GHG_LIFETIMES
 from cmip7_scenariomip_ghg_generation.generate import HISTORICAL_FILE_PATTERN
@@ -36,6 +36,9 @@ class Interim:
     bundle: Path
     """Output folder of the run"""
 
+    scenario: str | None
+    """Scenario to show in plots that show only one (not needed if the gas has a single projection)"""
+
     @property
     def folder(self) -> Path:
         """Folder with the data"""
@@ -53,8 +56,22 @@ class Interim:
         """Load gridded or monthly data with only one variable"""
         return xr.load_dataarray(self.folder / f"{name}.nc", use_cftime=True)
 
+    def select_scenario(self, data: xr.DataArray) -> xr.DataArray:
+        """Select the scenario to show, from data with several scenarios"""
+        if "scenario" not in data.dims:
+            return data
 
-def load_interim(run_id: str, gas: str) -> Interim:
+        if data["scenario"].size == 1:
+            return data.squeeze("scenario")
+
+        if self.scenario is None:
+            msg = f"{self.gas} has one projection per scenario: pass a scenario to `load_interim`"
+            raise ValueError(msg)
+
+        return data.sel(scenario=self.scenario)
+
+
+def load_interim(run_id: str, gas: str, scenario: str | None = None) -> Interim:
     """
     Get access to the intermediate data of a run
 
@@ -66,12 +83,15 @@ def load_interim(run_id: str, gas: str) -> Interim:
     gas
         Gas
 
+    scenario
+        Scenario to show in plots that show only one (not needed if the gas has a single projection)
+
     Returns
     -------
     :
         Intermediate data
     """
-    return Interim(gas=gas, bundle=REPO_ROOT / "output-bundles" / run_id)
+    return Interim(gas=gas, bundle=REPO_ROOT / "output-bundles" / run_id, scenario=scenario)
 
 
 def print_input_data(interim: Interim) -> None:
@@ -84,7 +104,7 @@ def print_input_data(interim: Interim) -> None:
         Intermediate data
     """
     config = load_config(interim.bundle / "config.toml")
-    group = wmo_2022 if interim.gas in wmo_2022.GASES else western_et_al_2024
+    group = next(g for g in (wmo_2022, western_et_al_2024, one_box) if interim.gas in g.GASES)
 
     print(f"input data: {group.INPUT_DESCRIPTION}")
     _print_location(getattr(config.inputs, group.INPUT), config.run.downloads, interim.gas)
@@ -112,6 +132,28 @@ def _print_location(source: LocalInput | Download, downloads: Path, gas: str) ->
 def _relative(path: Path) -> Path:
     """Get a path relative to the repository, if it is in it"""
     return path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+
+
+SCENARIO_COLOURS = {
+    "vl": "#24a4ff",
+    "ln": "#4a0daf",
+    "l": "#00cc69",
+    "ml": "#f5ac00",
+    "m": "#ffa9dc",
+    "hl": "#8f003b",
+    "h": "#700000",
+}
+"""Colour of each scenario (as in the original workflow's notebooks)"""
+
+
+def _plot_by_scenario(ax: plt.Axes, data: xr.DataArray, x: str, **kwargs: Any) -> None:
+    """Plot data with one line per scenario, in the scenario's colour"""
+    for scenario in data["scenario"].values:
+        data.sel(scenario=scenario).plot.line(
+            ax=ax, x=x, color=SCENARIO_COLOURS.get(str(scenario)), label=str(scenario), **kwargs
+        )
+
+    ax.legend(fontsize="small")
 
 
 def _units(df: pd.DataFrame) -> str:
@@ -144,12 +186,19 @@ def _plot_annual(
     """Plot annual data, one line per entry in `lines`, with dotted vertical lines at `marked_years`"""
     fig, ax = plt.subplots()
     for label, df in lines.items():
-        ax.plot(df.columns, df.values.squeeze(), label=label, alpha=0.7)
+        scenarios = df.index.get_level_values("scenario") if "scenario" in df.index.names else []
+        if len(set(scenarios)) > 1:
+            # One line per scenario
+            for scenario, values in zip(scenarios, df.values):
+                name = f"{label}, {scenario}" if label else scenario
+                ax.plot(df.columns, values, label=name, color=SCENARIO_COLOURS.get(scenario), alpha=0.7)
+        else:
+            ax.plot(df.columns, df.values.squeeze(), label=label, alpha=0.7)
 
     if x_lim is not None:
         ax.set_xlim(x_lim)
-    if len(lines) > 1:
-        ax.legend()
+    if len(ax.get_lines()) > 1:
+        ax.legend(fontsize="small")
 
     for year in marked_years:
         _mark_present_day(ax, year, str(year))
@@ -189,6 +238,32 @@ def plot_annual_mean(interim: Interim) -> None:
         )
 
 
+def plot_one_box_projection(interim: Interim) -> None:
+    """
+    Plot the scenario emissions, and the one-box projections made from them
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    emissions = interim.load_table("scenario-emissions")
+    annual_mean = interim.load_table("annual-mean")
+    history = interim.load_table("annual-mean-with-history").loc[:, : annual_mean.columns.min()].iloc[:1]
+    last_historical_year = int(annual_mean.columns.min())
+
+    _plot_annual(
+        {"": emissions}, f"{interim.gas}, input data: scenario emissions", marked_years=(last_historical_year,)
+    )
+    for x_lim in ((2000, 2100), (2000, 2500)):
+        _plot_annual(
+            {"historical projection": history, "one-box": annual_mean},
+            f"{interim.gas}, one-box projections",
+            x_lim=x_lim,
+            marked_years=(last_historical_year,),
+        )
+
+
 def plot_monthly_mean(interim: Interim) -> None:
     """
     Plot the annual means (history merged with projection) and the monthly means made from them
@@ -209,8 +284,8 @@ def plot_monthly_mean(interim: Interim) -> None:
 
     fig, ax = plt.subplots()
     years = np.arange(last_historical_year - 4, last_historical_year + 5)
-    monthly.sel(time=monthly["time"].dt.year.isin(years)).plot.line(
-        ax=ax, x="time", hue="scenario", marker="o", linestyle="", alpha=0.3
+    _plot_by_scenario(
+        ax, monthly.sel(time=monthly["time"].dt.year.isin(years)), x="time", marker="o", linestyle="", alpha=0.3
     )
     # The historical data ends with the end of the last historical year
     end_of_history = cftime.DatetimeGregorian(int(last_historical_year) + 1, 1, 1)
@@ -258,7 +333,7 @@ def plot_seasonality(interim: Interim) -> None:
     fig, axes = plt.subplots(2, 2, figsize=(10, 7), sharex=True, constrained_layout=True)
     for lat, ax in zip(latitudes, axes.flat):
         for start, colour in zip(decades, colours):
-            decade = seasonality.sel(lat=lat, year=slice(start, start + 9)).mean("year").squeeze("scenario")
+            decade = interim.select_scenario(seasonality.sel(lat=lat, year=slice(start, start + 9)).mean("year"))
             ax.plot(decade["month"], decade.values, color=colour, label=f"{start}-{start + 9}")
 
         ax.axhline(0.0, color="gray", linewidth=0.5)
@@ -271,7 +346,8 @@ def plot_seasonality(interim: Interim) -> None:
         ax.set_xlabel("month")
 
     axes[0, 1].legend(title="10-year average", fontsize="small", loc="upper left", bbox_to_anchor=(1.02, 1))
-    fig.suptitle(f"{interim.gas}, seasonality by month")
+    shown = f", scenario {interim.scenario}" if seasonality["scenario"].size > 1 else ""
+    fig.suptitle(f"{interim.gas}, seasonality by month{shown}")
     plt.show()
 
 
@@ -320,7 +396,7 @@ def plot_inverse_emissions(interim: Interim) -> None:
     plt.show()
 
 
-def plot_latitudinal_gradient(interim: Interim) -> None:
+def plot_latitudinal_gradient(interim: Interim, emissions: str = "inverse-emissions") -> None:
     """
     Plot the principal component of the latitudinal gradient, and the emissions it is scaled with
 
@@ -328,15 +404,19 @@ def plot_latitudinal_gradient(interim: Interim) -> None:
     ----------
     interim
         Intermediate data
+
+    emissions
+        Name of the intermediate data with the emissions the gradient is scaled with
     """
-    mass_emissions = get_mass_emissions(interim.load_table("inverse-emissions"), interim.gas)
+    mass_emissions = get_mass_emissions(interim.load_table(emissions), interim.gas)
     principal_component = interim.load_dataset("latitudinal-gradient")["principal-components-monthly"]
 
     fig, axes = plt.subplots(nrows=2, figsize=(8, 8), sharex=True)
-    axes[0].plot(mass_emissions.columns, mass_emissions.values.squeeze())
+    for scenario, values in zip(mass_emissions.index.get_level_values("scenario"), mass_emissions.values):
+        axes[0].plot(mass_emissions.columns, values, color=SCENARIO_COLOURS.get(scenario), label=scenario)
     axes[0].set_ylabel(_units(mass_emissions))
-    principal_component.groupby("time.year").mean().plot(ax=axes[1], hue="scenario")
-    axes[0].set_title(f"{interim.gas}, inverse emissions")
+    _plot_by_scenario(axes[1], principal_component.groupby("time.year").mean(), x="year")
+    axes[0].set_title(f"{interim.gas}, {emissions.replace('-', ' ')}")
     axes[1].set_title("strength of latitudinal gradient, annual means")
     axes[1].set_ylabel("strength (dimensionless)")
     last_historical_year = _last_historical_year(interim)
@@ -350,8 +430,8 @@ def plot_latitudinal_gradient(interim: Interim) -> None:
     first_year = int(principal_component["time"].dt.year.min()) + 1
     for last_year, ax in zip((2500, first_year + 13), axes):
         years = np.arange(first_year, last_year + 1)
-        principal_component.sel(time=principal_component["time"].dt.year.isin(years)).plot(
-            ax=ax, alpha=0.6, hue="scenario"
+        _plot_by_scenario(
+            ax, principal_component.sel(time=principal_component["time"].dt.year.isin(years)), x="time", alpha=0.6
         )
         ax.set_title(f"strength, monthly, {first_year}-{last_year}")
         ax.set_ylabel("strength (dimensionless)")
@@ -369,20 +449,26 @@ def plot_gridded(interim: Interim) -> None:
     interim
         Intermediate data
     """
-    zonal = interim.load_array("zonal-monthly")
+    all_scenarios = interim.load_array("zonal-monthly")
+    zonal = interim.select_scenario(all_scenarios)
+    shown = (
+        f", scenario {interim.scenario}"
+        if "scenario" in all_scenarios.dims and all_scenarios["scenario"].size > 1
+        else ""
+    )
     last_historical_year = _last_historical_year(interim)
 
     def mark(ax: plt.Axes) -> None:
         _mark_present_day(ax, _end_of_year(last_historical_year), f"end of {last_historical_year}")
 
     zonal.plot.pcolormesh(x="time", y="lat", cmap="magma_r", levels=100)
-    plt.title(f"{interim.gas}, monthly concentrations by latitude")
+    plt.title(f"{interim.gas}, monthly concentrations by latitude{shown}")
     mark(plt.gca())
     plt.show()
 
     zonal.sel(lat=[-87.5, 0, 87.5], method="nearest").plot.line(x="time", hue="lat", alpha=0.4)
     plt.axhline(0.0, color="tab:gray", linestyle="--")
-    plt.title(f"{interim.gas}, monthly concentrations at three latitudes")
+    plt.title(f"{interim.gas}, monthly concentrations at three latitudes{shown}")
     mark(plt.gca())
     plt.show()
 
@@ -395,7 +481,7 @@ def plot_gridded(interim: Interim) -> None:
     )
     first_months.plot.surface(x="time", y="lat", ax=ax, cmap="magma_r", levels=30)
     ax.view_init(15, -135, 0)
-    ax.set_title(f"{interim.gas}, carpet plot (first 200 months)")
+    ax.set_title(f"{interim.gas}, carpet plot (first 200 months){shown}")
     plt.tight_layout()
     plt.show()
 
@@ -408,5 +494,5 @@ def plot_gridded(interim: Interim) -> None:
     ):
         data.plot.line(x="time")
         mark(plt.gca())
-        plt.title(title)
+        plt.title(f"{interim.gas}, {title.lower()}{shown}")
         plt.show()
