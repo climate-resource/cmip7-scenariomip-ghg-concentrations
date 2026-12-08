@@ -80,7 +80,12 @@ def generate(config_file: Path) -> Path:
         The run's output folder already exists
     """
     config = load_config(config_file)
-    supported = (*wmo_2022.GASES, *western_et_al_2024.GASES, *one_box.GASES)
+    supported = (
+        *wmo_2022.GASES,
+        *western_et_al_2024.GASES,
+        *one_box.GASES,
+        *one_box.GASES_FOR_COMPARISON_WITH_MAGICC,
+    )
     if unsupported := [gas for gas in config.run.gases if gas not in supported]:
         msg = f"[run] gases: not supported (yet): {', '.join(unsupported)}"
         raise ConfigError(msg)
@@ -100,8 +105,11 @@ def generate(config_file: Path) -> Path:
             generate_wmo_2022_gas(gas, config, cvs)
         elif gas in western_et_al_2024.GASES:
             generate_western_et_al_2024_gas(gas, config, cvs)
-        else:
+        elif gas in one_box.GASES:
             generate_one_box_gas(gas, config, cvs)
+        else:
+            # TODO: generate the files from MAGICC, once ported
+            _project_one_box(gas, config, out_name="one-box-annual-mean.feather")
 
     return config.bundle
 
@@ -163,21 +171,7 @@ def generate_one_box_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     cvs
         Controlled vocabularies (CVs)
     """
-    interim = interim_dir(config.bundle, gas)
-
-    logger.info("%s: scenario emissions", gas)
-    all_emissions = scenario_emissions.read(inputs.get_file(config.inputs.scenario_emissions, config.run.downloads))
-    emissions = scenario_emissions.get_gas(
-        scenario_emissions.get_scenarios(all_emissions, config.scenarios, config.scenario_emissions.harmonisation_year),
-        gas,
-    )
-    _save(emissions, interim / "scenario-emissions.feather")
-
-    logger.info("%s: annual means", gas)
-    historical = _load_historical(gas, config)
-    annual_mean = one_box.project(emissions, historical, gas)
-    _save(annual_mean, interim / "annual-mean.feather")
-
+    emissions, historical, annual_mean = _project_one_box(gas, config, out_name="annual-mean.feather")
     projection = _Projection(
         annual_mean=annual_mean,
         monthly_mean=_create_monthly_mean(monthly.stitch_history(annual_mean, historical, gas), gas, config),
@@ -191,6 +185,28 @@ def generate_one_box_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
         for name, scenario in config.scenarios.items()
     }
     _grid_and_write(projection, gas, references, config, cvs)
+
+
+def _project_one_box(gas: str, config: Config, out_name: str) -> tuple[pd.DataFrame, xr.DataArray, pd.DataFrame]:
+    """
+    Project a gas with the one-box model, from the scenario emissions
+
+    Returns the emissions, the historical concentrations and the annual means (saved as `out_name`).
+    """
+    interim = interim_dir(config.bundle, gas)
+    logger.info("%s: scenario emissions", gas)
+    all_emissions = scenario_emissions.read(inputs.get_file(config.inputs.scenario_emissions, config.run.downloads))
+    emissions = scenario_emissions.get_gas(
+        scenario_emissions.get_scenarios(all_emissions, config.scenarios, config.scenario_emissions.harmonisation_year),
+        gas,
+    )
+    _save(emissions, interim / "scenario-emissions.feather")
+
+    logger.info("%s: annual means (one-box)", gas)
+    historical = _load_historical(gas, config)
+    annual_mean = one_box.project(emissions, historical, gas)
+    _save(annual_mean, interim / out_name)
+    return emissions, historical, annual_mean
 
 
 def _project(gas: str, source: pd.DataFrame, config: Config) -> _Projection:

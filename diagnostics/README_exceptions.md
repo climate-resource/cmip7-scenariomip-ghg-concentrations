@@ -76,3 +76,16 @@ in the configuration (only downloaded for gases with this exception).
 In the port, the list is `GASES_WITH_CONSTANT_GRADIENT` in `latitudinal_gradient.py`.
 
 Status: ported, identical to the original workflow.
+
+## hfc134a, hfc152a, hfc23, hfc245fa, hfc32, hfc365mfc: one-box only for comparison
+
+These gases are projected with MAGICC, harmonised to the historical concentrations.
+The original workflow also projects them with the one-box model, "so we have a record of how much
+the choice between MAGICC and one-box matters", but only up to the annual means:
+nothing else uses the one-box projection.
+
+In the port, the list is `GASES_FOR_COMPARISON_WITH_MAGICC` in `one_box.py`.
+Until MAGICC is ported, the run only creates their one-box annual means
+(`one-box-annual-mean.feather` in the interim folder), and no ESGF-ready files.
+
+Status: one-box annual means ported, identical to the original workflow. MAGICC-based projection not ported yet.

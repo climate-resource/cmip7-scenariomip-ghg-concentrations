@@ -41,6 +41,13 @@ GASES = (
 )
 """Gases that use the one-box model and have been ported"""
 
+GASES_FOR_COMPARISON_WITH_MAGICC = ("hfc134a", "hfc152a", "hfc23", "hfc245fa", "hfc32", "hfc365mfc")
+"""
+Gases whose files come from MAGICC, but which are also projected with the one-box model
+
+The one-box projection is only kept to compare the two methods (only the annual means are created).
+"""
+
 INPUT = "scenario_emissions"
 """Name of the input in the configuration"""
 

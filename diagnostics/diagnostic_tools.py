@@ -104,7 +104,15 @@ def print_input_data(interim: Interim) -> None:
         Intermediate data
     """
     config = load_config(interim.bundle / "config.toml")
-    group = next(g for g in (wmo_2022, western_et_al_2024, one_box) if interim.gas in g.GASES)
+    group = next(
+        g
+        for g, gases in (
+            (wmo_2022, wmo_2022.GASES),
+            (western_et_al_2024, western_et_al_2024.GASES),
+            (one_box, (*one_box.GASES, *one_box.GASES_FOR_COMPARISON_WITH_MAGICC)),
+        )
+        if interim.gas in gases
+    )
 
     print(f"input data: {group.INPUT_DESCRIPTION}")
     _print_location(getattr(config.inputs, group.INPUT), config.run.downloads, interim.gas)
@@ -253,8 +261,15 @@ def plot_one_box_projection(interim: Interim) -> None:
         Intermediate data
     """
     emissions = interim.load_table("scenario-emissions")
-    annual_mean = interim.load_table("annual-mean")
-    history = interim.load_table("annual-mean-with-history").loc[:, : annual_mean.columns.min()].iloc[:1]
+    if (interim.folder / "one-box-annual-mean.feather").exists():
+        # Gases that are only projected with the one-box model for comparison
+        annual_mean = interim.load_table("one-box-annual-mean")
+        lines = {}
+    else:
+        annual_mean = interim.load_table("annual-mean")
+        history = interim.load_table("annual-mean-with-history").loc[:, : annual_mean.columns.min()].iloc[:1]
+        lines = {"historical projection": history}
+
     last_historical_year = int(annual_mean.columns.min())
 
     _plot_annual(
@@ -262,7 +277,7 @@ def plot_one_box_projection(interim: Interim) -> None:
     )
     for x_lim in ((2000, 2100), (2000, 2500)):
         _plot_annual(
-            {"historical projection": history, "one-box": annual_mean},
+            {**lines, "one-box": annual_mean},
             f"{interim.gas}, one-box projections",
             x_lim=x_lim,
             marked_years=(last_historical_year,),

@@ -29,9 +29,27 @@ import pytest
 import xarray as xr
 
 from cmip7_scenariomip_ghg_generation.config import interim_dir
+from cmip7_scenariomip_ghg_generation.one_box import GASES_FOR_COMPARISON_WITH_MAGICC
 
-UNPUBLISHED_GAS = "halon1202"
-"""Gas without ESGF-ready files, so its intermediate results are checked instead"""
+UNPUBLISHED_FILES = {
+    "halon1202": {
+        "annual-mean.feather": "annual-means/single-concentration-projection_halon1202_annual-mean.feather",
+        "monthly-mean.nc": "monthly-means/single-concentration-projection_halon1202_monthly-mean.nc",
+        "inverse-emissions.feather": (
+            "inverse-emissions/single-concentration-projection_halon1202_inverse-emissions.feather"
+        ),
+    },
+    # TODO: check their ESGF-ready files instead, once MAGICC is ported
+    **{
+        gas: {"one-box-annual-mean.feather": f"annual-means/one-box_{gas}_annual-mean.feather"}
+        for gas in GASES_FOR_COMPARISON_WITH_MAGICC
+    },
+}
+"""
+Gases without ESGF-ready files in a run, so their intermediate results are checked instead
+
+For each gas: file in the run's interim folder, and the matching file in the baseline's interim folder.
+"""
 
 
 def resolve_bundle(run: str) -> Path:
@@ -103,7 +121,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     # By default, also check gases that are only in the run (they should not be there)
     gases = requested or sorted(gases_in(baseline_dir) | gases_in(run_dir))
     metafunc.parametrize(
-        argnames, [pytest.param(gas, bool(requested), id=gas) for gas in gases if gas != UNPUBLISHED_GAS]
+        argnames, [pytest.param(gas, bool(requested), id=gas) for gas in gases if gas not in UNPUBLISHED_FILES]
     )
 
 
@@ -198,32 +216,31 @@ def test_matches_baseline(run_dir: Path, gas: str, gas_requested: bool, baseline
 
 
 @pytest.mark.parametrize(
-    "in_run, in_baseline",
-    (
-        pytest.param("annual-mean.feather", "annual-means/{}_annual-mean.feather", id="annual-mean"),
-        pytest.param("monthly-mean.nc", "monthly-means/{}_monthly-mean.nc", id="monthly-mean"),
-        pytest.param(
-            "inverse-emissions.feather", "inverse-emissions/{}_inverse-emissions.feather", id="inverse-emissions"
-        ),
-    ),
+    "unpublished_gas, in_run, in_baseline",
+    [
+        pytest.param(gas, in_run, in_baseline, id=f"{gas}-{in_run.split('.')[0]}")
+        for gas, files in UNPUBLISHED_FILES.items()
+        for in_run, in_baseline in files.items()
+    ],
 )
-def test_unpublished_gas_matches_baseline(request: pytest.FixtureRequest, in_run: str, in_baseline: str) -> None:
+def test_unpublished_gas_matches_baseline(
+    request: pytest.FixtureRequest, unpublished_gas: str, in_run: str, in_baseline: str
+) -> None:
     """
-    Check that the intermediate results of the gas that isn't published are identical to the baseline's
+    Check that the intermediate results of a gas that isn't published are identical to the baseline's
 
     The baseline has to be a run of the original workflow.
     """
     run, gases = request.config.getoption("--run"), request.config.getoption("--gas")
-    if run is None or (gases and UNPUBLISHED_GAS not in gases):
-        pytest.skip(f"{UNPUBLISHED_GAS} not requested")
+    if run is None or (gases and unpublished_gas not in gases):
+        pytest.skip(f"{unpublished_gas} not requested")
 
-    run_interim = interim_dir(resolve_bundle(run), UNPUBLISHED_GAS)
+    run_interim = interim_dir(resolve_bundle(run), unpublished_gas)
     if not run_interim.exists() and not gases:
-        pytest.skip(f"{UNPUBLISHED_GAS} not in {run}")
+        pytest.skip(f"{unpublished_gas} not in {run}")
 
-    baseline_interim = resolve_bundle(request.config.getoption("--baseline")) / "data" / "interim"
     run_file = run_interim / in_run
-    baseline_file = baseline_interim / in_baseline.format(f"single-concentration-projection_{UNPUBLISHED_GAS}")
+    baseline_file = resolve_bundle(request.config.getoption("--baseline")) / "data" / "interim" / in_baseline
     if run_file.suffix == ".nc":
         xr.testing.assert_identical(
             xr.load_dataarray(run_file, use_cftime=True), xr.load_dataarray(baseline_file, use_cftime=True)
