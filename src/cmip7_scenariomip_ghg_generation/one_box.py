@@ -35,6 +35,7 @@ GASES = (
     "hfc236fa",
     "nf3",
     "sf6",
+    "so2f2",
 )
 """Gases that use the one-box model and have been ported"""
 

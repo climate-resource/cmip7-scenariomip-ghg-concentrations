@@ -41,6 +41,7 @@ gases = [
     "hfc236fa",
     "nf3",
     "sf6",
+    "so2f2",
 ]
 output_root = "output-bundles"
 downloads = "new_data/raw/downloads"    # downloaded inputs, shared by all runs

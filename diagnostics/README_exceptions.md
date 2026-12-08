@@ -20,6 +20,7 @@ some latitudes can end up with negative concentrations.
 For all gases, the latitudinal gradient is first scaled down where it alone would cause negative values.
 For hfc125, a second adjustment then scales the gradient down further
 in years where the sum of all three is still negative.
+It is needed in all 7 scenarios.
 
 The original code allows this second adjustment only for
 hfc125, hfc134a, hfc152a, hfc245fa, hfc32, hfc4310mee and so2f2,
@@ -27,5 +28,12 @@ with the comment "I haven't thought this through for other gases".
 For any other gas, negative values are an error.
 In the port, the list is `GASES_WITH_EXTRA_GRADIENT_ADJUSTMENT` in `gridded.py`;
 gases are added to it as they are ported.
+
+Status: ported, identical to the original workflow.
+
+## so2f2: extra negative-value adjustment
+
+The same second adjustment of the latitudinal gradient as for hfc125 (see above).
+It is needed in scenarios ln and vl.
 
 Status: ported, identical to the original workflow.
