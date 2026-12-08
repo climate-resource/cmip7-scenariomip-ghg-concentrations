@@ -106,7 +106,13 @@ class InputsConfig:
     """CSV file with the emission scenarios and historical emissions, from the emissions team"""
 
     historical_concentrations: LocalInput | Download
-    """CMIP7 historical concentrations"""
+    """CMIP7 historical concentrations: annual, global means"""
+
+    historical_concentrations_monthly: LocalInput | Download
+    """CMIP7 historical concentrations: monthly, global means"""
+
+    historical_concentrations_monthly_zonal: LocalInput | Download
+    """CMIP7 historical concentrations: monthly, 15-degree latitudinal grid"""
 
     historical_interim: LocalInput | Download
     """Seasonality and latitudinal gradients behind the historical concentrations"""
@@ -196,10 +202,15 @@ def load_config(path: Path) -> Config:
         scenario_emissions=_build(ScenarioEmissionsConfig, raw["scenario_emissions"], "[scenario_emissions]"),
         inputs=InputsConfig(**{k: _build_input(v, f"[inputs.{k}]") for k, v in raw["inputs"].items()}),
     )
-    historical = config.inputs.historical_concentrations
-    if isinstance(historical, Download) and "{gas}" not in historical.url:
-        msg = "[inputs.historical_concentrations] url: must contain {gas}"
-        raise ConfigError(msg)
+    for name in (
+        "historical_concentrations",
+        "historical_concentrations_monthly",
+        "historical_concentrations_monthly_zonal",
+    ):
+        source = getattr(config.inputs, name)
+        if isinstance(source, Download) and "{gas}" not in source.url:
+            msg = f"[inputs.{name}] url: must contain {{gas}}"
+            raise ConfigError(msg)
 
     if not config.run.id or Path(config.run.id).name != config.run.id:
         msg = f"[run]: id must be a plain folder name, not {config.run.id!r}"

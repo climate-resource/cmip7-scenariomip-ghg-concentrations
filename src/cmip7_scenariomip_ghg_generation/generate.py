@@ -36,6 +36,12 @@ logger = logging.getLogger(__name__)
 HISTORICAL_FILE_PATTERN = "{gas}_*_gm_1750-*.nc"
 """Name of a gas' historical concentrations file (used to find it in a local folder)"""
 
+HISTORICAL_MONTHLY_FILE_PATTERN = "{gas}_*_gm_175001-*.nc"
+"""Name of a gas' historical monthly concentrations file (used to find it in a local folder)"""
+
+HISTORICAL_MONTHLY_ZONAL_FILE_PATTERN = "{gas}_*_gnz_175001-*.nc"
+"""Name of a gas' historical monthly 15-degree concentrations file (used to find it in a local folder)"""
+
 
 @dataclass(frozen=True)
 class _Projection:
@@ -212,14 +218,16 @@ def _project(gas: str, source: pd.DataFrame, config: Config) -> _Projection:
     return _Projection(annual_mean=annual_mean, monthly_mean=monthly_mean, emissions=emissions)
 
 
-def _load_historical(gas: str, config: Config) -> xr.DataArray:
-    """Load a gas' historical annual-mean, global-mean concentrations"""
-    historical_file = inputs.get_file_for_gas(
-        config.inputs.historical_concentrations,
-        config.run.downloads,
-        gas=gas,
-        pattern=HISTORICAL_FILE_PATTERN.format(gas=gas),
-    )
+def _load_historical(gas: str, config: Config, monthly: bool = False, zonal: bool = False) -> xr.DataArray:
+    """Load a gas' historical concentrations: global-mean (annual or monthly) or 15-degree (monthly)"""
+    if zonal:
+        source, pattern = config.inputs.historical_concentrations_monthly_zonal, HISTORICAL_MONTHLY_ZONAL_FILE_PATTERN
+    elif monthly:
+        source, pattern = config.inputs.historical_concentrations_monthly, HISTORICAL_MONTHLY_FILE_PATTERN
+    else:
+        source, pattern = config.inputs.historical_concentrations, HISTORICAL_FILE_PATTERN
+
+    historical_file = inputs.get_file_for_gas(source, config.run.downloads, gas=gas, pattern=pattern.format(gas=gas))
 
     return xr.load_dataset(historical_file)[gas]
 
@@ -262,8 +270,15 @@ def _grid_and_write(
     _save(seasonal, interim / "seasonality.nc")
 
     logger.info("%s: latitudinal gradient", gas)
+    if gas in latitudinal_gradient.GASES_WITH_CONSTANT_GRADIENT:
+        gradient_history = latitudinal_gradient.constant_history(
+            _load_historical(gas, config, monthly=True), _load_historical(gas, config, monthly=True, zonal=True), gas
+        )
+    else:
+        gradient_history = latitudinal_gradient.load_history(historical_interim, gas)
+
     gradient = latitudinal_gradient.scale_with_emissions(
-        projection.emissions, historical_interim, int(projection.annual_mean.columns.min()), gas
+        projection.emissions, gradient_history, int(projection.annual_mean.columns.min()), gas
     )
     _save(gradient, interim / "latitudinal-gradient.nc")
 

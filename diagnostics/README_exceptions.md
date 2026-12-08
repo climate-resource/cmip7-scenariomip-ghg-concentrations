@@ -55,3 +55,24 @@ It also needs the same second adjustment of the latitudinal gradient as hfc125 (
 in all 7 scenarios.
 
 Status: ported, identical to the original workflow.
+
+## c8f18: constant latitudinal gradient
+
+The historical data has no latitudinal gradient pattern for c8f18
+(no `c8f18_allyears-lat-gradient-eofs-pcs.nc` and no regression file in the Zenodo archive;
+the original code says "we didn't save the data out").
+The original workflow instead:
+
+- takes the pattern from the published CMIP7 historical files:
+  the 15-degree values minus the global mean, in December of the last historical year
+- keeps its strength constant (equal to 1), i.e. the gradient does not change with emissions.
+
+A comment in the original code says this only works because c8f18 has no seasonality
+(otherwise the December values would include the seasonal cycle, not just the gradient).
+
+This needs two more historical files, the monthly global means and the monthly 15-degree values,
+which are the inputs `historical_concentrations_monthly` and `historical_concentrations_monthly_zonal`
+in the configuration (only downloaded for gases with this exception).
+In the port, the list is `GASES_WITH_CONSTANT_GRADIENT` in `latitudinal_gradient.py`.
+
+Status: ported, identical to the original workflow.

@@ -31,6 +31,7 @@ gases = [
     "c5f12",
     "c6f14",
     "c7f16",
+    "c8f18",
     "cc4f8",
     "cf4",
     "ch2cl2",
@@ -87,6 +88,15 @@ path = "data/raw/input-scenarios/202603251220_202512071232_202511040855_20251104
 # Local `path`: a folder with these files, any layout
 [inputs.historical_concentrations]
 url = "https://esgf1.dkrz.de/thredds/fileServer/input4mips/input4MIPs/CMIP7/CMIP/CR/CR-CMIP-1-0-0/atmos/yr/{gas}/gm/v20250228/{gas}_input4MIPs_GHGConcentrations_CMIP_CR-CMIP-1-0-0_gm_1750-2022.nc"
+
+# CMIP7 historical concentrations, monthly global means and monthly 15-degree values
+# (only used for gases with a constant latitudinal gradient, see diagnostics/README_exceptions.md)
+# Local `path`: a folder with these files, any layout
+[inputs.historical_concentrations_monthly]
+url = "https://esgf1.dkrz.de/thredds/fileServer/input4mips/input4MIPs/CMIP7/CMIP/CR/CR-CMIP-1-0-0/atmos/mon/{gas}/gm/v20250228/{gas}_input4MIPs_GHGConcentrations_CMIP_CR-CMIP-1-0-0_gm_175001-202212.nc"
+
+[inputs.historical_concentrations_monthly_zonal]
+url = "https://esgf1.dkrz.de/thredds/fileServer/input4mips/input4MIPs/CMIP7/CMIP/CR/CR-CMIP-1-0-0/atmos/mon/{gas}/gnz/v20250228/{gas}_input4MIPs_GHGConcentrations_CMIP_CR-CMIP-1-0-0_gnz_175001-202212.nc"
 
 # Seasonality and latitudinal gradients behind the historical concentrations
 # Local `path`: the extracted folder

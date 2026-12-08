@@ -23,6 +23,7 @@ from cmip7_scenariomip_ghg_generation.generate import HISTORICAL_FILE_PATTERN
 from cmip7_scenariomip_ghg_generation.gridded import create_all_grids
 from cmip7_scenariomip_ghg_generation.inputs import download_path
 from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emissions
+from cmip7_scenariomip_ghg_generation.latitudinal_gradient import GASES_WITH_CONSTANT_GRADIENT
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR, convert_year_month_to_time
 
 
@@ -114,6 +115,11 @@ def print_input_data(interim: Interim) -> None:
     else:
         print("CMIP7 historical projection")
         _print_location(config.inputs.historical_concentrations, config.run.downloads, interim.gas)
+
+    if interim.gas in GASES_WITH_CONSTANT_GRADIENT:
+        print("latitudinal gradient pattern: CMIP7 historical projection, monthly global means and 15-degree values")
+        _print_location(config.inputs.historical_concentrations_monthly, config.run.downloads, interim.gas)
+        _print_location(config.inputs.historical_concentrations_monthly_zonal, config.run.downloads, interim.gas)
 
 
 def _print_location(source: LocalInput | Download, downloads: Path, gas: str) -> None:
