@@ -2,21 +2,39 @@
 
 Generation of GHG concentration inputs (i.e. forcings) for CMIP7's ScenarioMIP.
 
-<!--
+This project is actively used to product CMIP7 future forcings. 
 
-We recommend having a status line in your repo to tell anyone who stumbles
-on your repository where you're up to. Some suggested options:
+This project is in the process of being reformatted.
 
-- prototype: the project is just starting up and the code is all prototype
-- development: the project is actively being worked on
-- finished: the project has achieved what it wanted and is no longer being
-  worked on, we won't reply to any issues
-- dormant: the project is no longer worked on but we might come back to it, if
-  you have questions, feel free to raise an issue
-- abandoned: this project is no longer worked on and we won't reply to any
-  issues
+### How to run, as per current refactoring
 
--->
+First, you need to install the environment (see below).
+
+Then, there are a few files that are gitignored but are actually needed: the CSV emissions and the MAGICC folder.
+
+To generate the forcings, run:
+
+```
+pixi run generate configs/<your-file>.toml
+```
+
+for example, to generate the CMIP7 ScenarioMIP concentrations, run:
+
+```
+pixi run generate configs/cmip7-scenariomip-1.1.0.toml
+```
+
+
+
+MAGICC now is run as a secondary step. If you need to generate gasses that use MAGICC output, run first:
+
+```
+pixi run run-magicc configs/<your-file>.toml
+```
+and then the generate step with the same config file. 
+
+[TODO: make running magicc an automatic step if the magicc output folder is empty (and magicc is needed)]
+
 
 ## Status
 

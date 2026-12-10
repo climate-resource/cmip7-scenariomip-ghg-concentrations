@@ -74,11 +74,19 @@ h = { model = "GCAM 8s", scenario = "SSP3 - High Emissions" }
 [scenario_emissions]
 harmonisation_year = 2023               # year in which the scenarios are harmonised to historical emissions
 
+# Running MAGICC is a separate step: `pixi run run-magicc configs/<your-file>.toml`
+# (it uses [scenarios] and [inputs.scenario_emissions], and saves the results in `output`)
+[magicc]
+executable = "magicc/magicc-v7.6.0a3/bin/magicc"
+probabilistic_distribution = "magicc/magicc-v7.6.0a3/configs/magicc-ar7-fast-track-drawnset-v0-3-0.json"
+n_workers = 14                          # MAGICC runs in parallel
+output = "output-bundles/magicc-cmip7-scenariomip-1.1.0"
+
 # Inputs: each one is either downloaded (`url`) or local (`path`).
 # To use local data, replace the `url` line with a `path` line.
-# Don't edit downloaded files, they are shared by all runs.
 
 # Spreadsheet with the WMO (2022) mixing ratios
+# [TODO: how do we download these?]
 [inputs.wmo_2022]
 path = "data/raw/wmo-2022/MixingRatiosCMIP7_20250210.xlsx"
 
@@ -86,9 +94,14 @@ path = "data/raw/wmo-2022/MixingRatiosCMIP7_20250210.xlsx"
 [inputs.western_et_al_2024]
 url = "https://zenodo.org/records/10782689/files/Projections.zip?download=1"
 
-# Emission scenarios and historical emissions, from the emissions team (local only)
+# Emission scenarios and historical emissions, from the emissions team
+# [TODO: how do we download these?]
 [inputs.scenario_emissions]
 path = "data/raw/input-scenarios/202603251220_202512071232_202511040855_202511040855_complete-emissions.csv"
+
+# MAGICC output, from running `pixi run run-magicc`
+[inputs.magicc_output]
+path = "output-bundles/magicc-cmip7-scenariomip-1.1.0"
 
 # CMIP7 historical concentrations, annual global means ({gas} stands for each gas)
 # Local `path`: a folder with these files, any layout

@@ -56,7 +56,11 @@ platforms = [
 
 [tool.pixi.tasks]
 # e.g. `pixi run generate configs/cmip7-scenariomip-1.1.0.toml`
-generate = "python -m cmip7_scenariomip_ghg_generation.cli"
+generate = "python -m cmip7_scenariomip_ghg_generation.cli generate"
+# e.g. `pixi run run-magicc configs/cmip7-scenariomip-1.1.0.toml`
+run-magicc = "python -m cmip7_scenariomip_ghg_generation.cli run-magicc"
+# e.g. `pixi run check-emissions configs/cmip7-scenariomip-1.1.0.toml` (after `pixi run generate` with it)
+check-emissions = "python -m cmip7_scenariomip_ghg_generation.cli check-emissions"
 # e.g. `pixi run test-against-baseline --run my-latest-run`
 test-against-baseline = "pytest tests/test_against_baseline.py"
 

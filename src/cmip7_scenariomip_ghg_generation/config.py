@@ -77,6 +77,23 @@ class ScenarioEmissionsConfig:
 
 
 @dataclass(frozen=True)
+class MagiccConfig:
+    """Settings for running MAGICC (`pixi run run-magicc`), which is a separate step"""
+
+    executable: Path
+    """MAGICC executable"""
+
+    probabilistic_distribution: Path
+    """File with the parameter sets of the probabilistic distribution (one MAGICC run per set)"""
+
+    n_workers: int
+    """Number of MAGICC runs in parallel"""
+
+    output: Path
+    """Folder in which to save the results"""
+
+
+@dataclass(frozen=True)
 class LocalInput:
     """Input that is already on disk"""
 
@@ -104,6 +121,9 @@ class InputsConfig:
 
     scenario_emissions: LocalInput | Download
     """CSV file with the emission scenarios and historical emissions, from the emissions team"""
+
+    magicc_output: LocalInput | Download
+    """Folder with the results of `pixi run run-magicc` (local only)"""
 
     historical_concentrations: LocalInput | Download
     """CMIP7 historical concentrations: annual, global means"""
@@ -133,6 +153,9 @@ class Config:
 
     scenario_emissions: ScenarioEmissionsConfig
     """Settings for the emission scenarios"""
+
+    magicc: MagiccConfig
+    """Settings for running MAGICC"""
 
     inputs: InputsConfig
     """Input data"""
@@ -200,6 +223,7 @@ def load_config(path: Path) -> Config:
         esgf=_build(EsgfConfig, raw["esgf"], "[esgf]"),
         scenarios={k: _build(Scenario, v, f"[scenarios] {k}") for k, v in raw["scenarios"].items()},
         scenario_emissions=_build(ScenarioEmissionsConfig, raw["scenario_emissions"], "[scenario_emissions]"),
+        magicc=_build(MagiccConfig, raw["magicc"], "[magicc]"),
         inputs=InputsConfig(**{k: _build_input(v, f"[inputs.{k}]") for k, v in raw["inputs"].items()}),
     )
     for name in (
@@ -211,6 +235,10 @@ def load_config(path: Path) -> Config:
         if isinstance(source, Download) and "{gas}" not in source.url:
             msg = f"[inputs.{name}] url: must contain {{gas}}"
             raise ConfigError(msg)
+
+    if not isinstance(config.inputs.magicc_output, LocalInput):
+        msg = "[inputs.magicc_output]: must be a local path (the `output` of a MAGICC run)"
+        raise ConfigError(msg)
 
     if not config.run.id or Path(config.run.id).name != config.run.id:
         msg = f"[run]: id must be a plain folder name, not {config.run.id!r}"

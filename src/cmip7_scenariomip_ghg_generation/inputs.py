@@ -1,10 +1,6 @@
 """
 Access to input data, either local or downloaded
 
-Downloads are kept in a folder that mirrors their URLs, so it is always clear where a file came from
-and a file is never mistaken for one from another URL.
-Files that are already there are not downloaded again.
-Their contents are not checked, so don't edit them: to use other data, use a local path in the configuration.
 """
 
 from __future__ import annotations

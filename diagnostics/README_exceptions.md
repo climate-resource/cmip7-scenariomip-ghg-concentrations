@@ -1,17 +1,14 @@
-# Exceptions: one-box gases
+# Exceptions
 
-Gases that are projected with the one-box model but need special handling.
+Gases that need special handling.
 All of these come from the original workflow; the port keeps them so that the results stay identical.
 They are listed here to discuss with colleagues whether they are still the right choices.
 
 ## c4f10, c5f12, c6f14, c7f16, cc4f8: no seasonality
 
-The historical data has no seasonal cycle for these gases
-(there is no `<gas>_observational-network_seasonality.nc` in the Zenodo archive,
-and their historical seasonality is exactly zero).
-So their projections have no seasonality either.
-
-Status: ported, identical to the original workflow.
+There is no `<gas>_observational-network_seasonality.nc` in the Zenodo archive, and the historical concentrations
+ seasonality is set to zero.
+The future projections have therefore no seasonality either.
 
 ## hfc125: extra negative-value adjustment
 
@@ -29,14 +26,10 @@ For any other gas, negative values are an error.
 In the port, the list is `GASES_WITH_EXTRA_GRADIENT_ADJUSTMENT` in `gridded.py`;
 gases are added to it as they are ported.
 
-Status: ported, identical to the original workflow.
-
 ## so2f2: extra negative-value adjustment
 
 The same second adjustment of the latitudinal gradient as for hfc125 (see above).
 It is needed in scenarios ln and vl.
-
-Status: ported, identical to the original workflow.
 
 ## hfc4310mee: different names, and extra negative-value adjustment
 
@@ -51,10 +44,7 @@ So, like the original workflow, the port looks for `hfc4310` instead of `hfc4310
 (`NAMES_IN_UNITS` in `inverse_emissions.py`).
 The molecular mass in `constants.py` also uses `HFC4310` as unit.
 
-It also needs the same second adjustment of the latitudinal gradient as hfc125 (see above),
-in all 7 scenarios.
-
-Status: ported, identical to the original workflow.
+It also needs the same second adjustment of the latitudinal gradient as hfc125 (see above), in all 7 scenarios.
 
 ## c8f18: constant latitudinal gradient
 
@@ -75,8 +65,6 @@ which are the inputs `historical_concentrations_monthly` and `historical_concent
 in the configuration (only downloaded for gases with this exception).
 In the port, the list is `GASES_WITH_CONSTANT_GRADIENT` in `latitudinal_gradient.py`.
 
-Status: ported, identical to the original workflow.
-
 ## hfc134a, hfc152a, hfc23, hfc245fa, hfc32, hfc365mfc: one-box only for comparison
 
 These gases are projected with MAGICC, harmonised to the historical concentrations.
@@ -85,7 +73,11 @@ the choice between MAGICC and one-box matters", but only up to the annual means:
 nothing else uses the one-box projection.
 
 In the port, the list is `GASES_FOR_COMPARISON_WITH_MAGICC` in `one_box.py`.
-Until MAGICC is ported, the run only creates their one-box annual means
-(`one-box-annual-mean.feather` in the interim folder), and no ESGF-ready files.
+The one-box annual means are saved as `one-box-annual-mean.feather` in the interim folder,
+next to the MAGICC median (`magicc-median.feather`) and the harmonised MAGICC projection (`annual-mean.feather`).
 
-Status: one-box annual means ported, identical to the original workflow. MAGICC-based projection not ported yet.
+
+## hfc134a, hfc152a, hfc245fa, hfc32: extra negative-value adjustment
+
+The same second adjustment of the latitudinal gradient as for hfc125 (see above).
+It is needed in all 7 scenarios, for each of these gases.

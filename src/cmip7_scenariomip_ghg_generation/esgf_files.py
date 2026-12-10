@@ -239,7 +239,8 @@ def _write_file(  # noqa: PLR0913
             dimensions=tuple(str(v) for v in ds[gas].dims),
             time_dimension="time",
             standard_and_or_long_names={
-                gas: {"standard_name": VARIABLE_TO_STANDARD_NAME_RENAMING[gas], "long_name": gas},
+                gas: {"standard_name": VARIABLE_TO_STANDARD_NAME_RENAMING[gas],
+                       "long_name": gas},
             },
             add_time_bounds=partial(add_time_bounds, monthly_time_bounds=not is_annual, yearly_time_bounds=is_annual),
         ),

@@ -1,7 +1,7 @@
 """
-Tools for looking at the intermediate data of a run
+Tools for looking at the intermediate and output data of a run
 
-Used by the notebooks in this folder (one per gas).
+Used by the notebooks in this folder.
 """
 
 from __future__ import annotations
@@ -16,10 +16,14 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from cmip7_scenariomip_ghg_generation import one_box, western_et_al_2024, wmo_2022
+from cmip7_scenariomip_ghg_generation import harmonised_magicc, one_box, western_et_al_2024, wmo_2022
 from cmip7_scenariomip_ghg_generation.config import REPO_ROOT, Download, LocalInput, interim_dir, load_config
 from cmip7_scenariomip_ghg_generation.constants import GHG_LIFETIMES
-from cmip7_scenariomip_ghg_generation.generate import HISTORICAL_FILE_PATTERN
+from cmip7_scenariomip_ghg_generation.generate import (
+    HISTORICAL_FILE_PATTERN,
+    HISTORICAL_MONTHLY_FILE_PATTERN,
+    HISTORICAL_MONTHLY_ZONAL_FILE_PATTERN,
+)
 from cmip7_scenariomip_ghg_generation.gridded import create_all_grids
 from cmip7_scenariomip_ghg_generation.inputs import download_path
 from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emissions
@@ -104,38 +108,46 @@ def print_input_data(interim: Interim) -> None:
         Intermediate data
     """
     config = load_config(interim.bundle / "config.toml")
-    group = next(
-        g
-        for g, gases in (
-            (wmo_2022, wmo_2022.GASES),
-            (western_et_al_2024, western_et_al_2024.GASES),
-            (one_box, (*one_box.GASES, *one_box.GASES_FOR_COMPARISON_WITH_MAGICC)),
-        )
-        if interim.gas in gases
-    )
+    group = next(g for g in (wmo_2022, western_et_al_2024, one_box, harmonised_magicc) if interim.gas in g.GASES)
+    downloads, gas = config.run.downloads, interim.gas
 
     print(f"input data: {group.INPUT_DESCRIPTION}")
-    _print_location(getattr(config.inputs, group.INPUT), config.run.downloads, interim.gas)
+    _print_location(getattr(config.inputs, group.INPUT), downloads, gas)
+    if group is harmonised_magicc:
+        uses = (
+            "one-box projection and latitudinal gradient"
+            if gas in one_box.GASES_FOR_COMPARISON_WITH_MAGICC
+            else "latitudinal gradient"
+        )
+        print(f"emissions ({uses}): {one_box.INPUT_DESCRIPTION}")
+        _print_location(config.inputs.scenario_emissions, downloads, gas)
 
     print("historical projection: ", end="")
-    if interim.gas in wmo_2022.GASES_WITHOUT_HISTORY:
-        print(f"none, zero before the input data starts ({interim.gas} has no CMIP7 historical data)")
+    if gas in wmo_2022.GASES_WITHOUT_HISTORY:
+        print(f"none, zero before the input data starts ({gas} has no CMIP7 historical data)")
     else:
         print("CMIP7 historical projection")
-        _print_location(config.inputs.historical_concentrations, config.run.downloads, interim.gas)
+        _print_location(config.inputs.historical_concentrations, downloads, gas, HISTORICAL_FILE_PATTERN)
 
-    if interim.gas in GASES_WITH_CONSTANT_GRADIENT:
+    if gas in GASES_WITH_CONSTANT_GRADIENT:
         print("latitudinal gradient pattern: CMIP7 historical projection, monthly global means and 15-degree values")
-        _print_location(config.inputs.historical_concentrations_monthly, config.run.downloads, interim.gas)
-        _print_location(config.inputs.historical_concentrations_monthly_zonal, config.run.downloads, interim.gas)
+        _print_location(
+            config.inputs.historical_concentrations_monthly, downloads, gas, HISTORICAL_MONTHLY_FILE_PATTERN
+        )
+        _print_location(
+            config.inputs.historical_concentrations_monthly_zonal, downloads, gas, HISTORICAL_MONTHLY_ZONAL_FILE_PATTERN
+        )
 
 
-def _print_location(source: LocalInput | Download, downloads: Path, gas: str) -> None:
-    """Print where an input is (with `{gas}` replaced by the gas)"""
+def _print_location(source: LocalInput | Download, downloads: Path, gas: str, pattern: str | None = None) -> None:
+    """Print where an input is (with `{gas}` replaced by the gas, and `pattern` used to find it in a folder)"""
     if isinstance(source, LocalInput):
-        pattern = HISTORICAL_FILE_PATTERN.format(gas=gas)
-        is_folder = source.path.is_dir()
-        print(f"file: {_relative(source.path)}" + (f" (the file matching {pattern})" if is_folder else ""))
+        if not source.path.is_dir():
+            print(f"file: {_relative(source.path)}")
+        elif pattern is None:
+            print(f"folder: {_relative(source.path)}")
+        else:
+            print(f"file: {_relative(source.path)} (the file matching {pattern.format(gas=gas)})")
     else:
         url = source.url.replace("{gas}", gas)
         print(f"file: {_relative(download_path(url, downloads))}")
@@ -195,18 +207,31 @@ def _plot_annual(
     title: str,
     x_lim: tuple[int, int] | None = None,
     marked_years: tuple[int, ...] = (),
+    dashed: tuple[str, ...] = (),
 ) -> None:
-    """Plot annual data, one line per entry in `lines`, with dotted vertical lines at `marked_years`"""
+    """
+    Plot annual data, one line per entry in `lines`
+
+    There are dotted vertical lines at `marked_years`, and the entries in `dashed` are dashed.
+    """
     fig, ax = plt.subplots()
     for label, df in lines.items():
+        linestyle = "--" if label in dashed else "-"
         scenarios = df.index.get_level_values("scenario") if "scenario" in df.index.names else []
         if len(set(scenarios)) > 1:
             # One line per scenario
             for scenario, values in zip(scenarios, df.values):
                 name = f"{label}, {scenario}" if label else scenario
-                ax.plot(df.columns, values, label=name, color=SCENARIO_COLOURS.get(scenario), alpha=0.7)
+                ax.plot(
+                    df.columns,
+                    values,
+                    label=name,
+                    color=SCENARIO_COLOURS.get(scenario),
+                    linestyle=linestyle,
+                    alpha=0.7,
+                )
         else:
-            ax.plot(df.columns, df.values.squeeze(), label=label, alpha=0.7)
+            ax.plot(df.columns, df.values.squeeze(), label=label, linestyle=linestyle, alpha=0.7)
 
     if x_lim is not None:
         ax.set_xlim(x_lim)
@@ -251,6 +276,11 @@ def plot_annual_mean(interim: Interim) -> None:
         )
 
 
+def _history_until(interim: Interim, year: int) -> pd.DataFrame:
+    """Get the historical annual means, up to a year"""
+    return interim.load_table("annual-mean-with-history").loc[:, :year].iloc[:1]
+
+
 def plot_one_box_projection(interim: Interim) -> None:
     """
     Plot the scenario emissions, and the one-box projections made from them
@@ -261,27 +291,86 @@ def plot_one_box_projection(interim: Interim) -> None:
         Intermediate data
     """
     emissions = interim.load_table("scenario-emissions")
-    if (interim.folder / "one-box-annual-mean.feather").exists():
-        # Gases that are only projected with the one-box model for comparison
+    if interim.gas in one_box.GASES_FOR_COMPARISON_WITH_MAGICC:
         annual_mean = interim.load_table("one-box-annual-mean")
-        lines = {}
     else:
         annual_mean = interim.load_table("annual-mean")
-        history = interim.load_table("annual-mean-with-history").loc[:, : annual_mean.columns.min()].iloc[:1]
-        lines = {"historical projection": history}
 
     last_historical_year = int(annual_mean.columns.min())
+    history = _history_until(interim, last_historical_year)
 
     _plot_annual(
         {"": emissions}, f"{interim.gas}, input data: scenario emissions", marked_years=(last_historical_year,)
     )
     for x_lim in ((2000, 2100), (2000, 2500)):
         _plot_annual(
-            {**lines, "one-box": annual_mean},
+            {"historical projection": history, "one-box": annual_mean},
             f"{interim.gas}, one-box projections",
             x_lim=x_lim,
             marked_years=(last_historical_year,),
         )
+
+
+def plot_harmonised_magicc_projection(interim: Interim) -> None:
+    """
+    Plot MAGICC's projections (median over all runs), and the projections harmonised to history
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    median = interim.load_table("magicc-median")
+    # Use the CMIP scenario names, as everywhere else
+    median = median.reset_index("scenario", drop=True).rename_axis(index={"cmip_scenario_name": "scenario"})
+    annual_mean = interim.load_table("annual-mean")
+    last_historical_year = int(annual_mean.columns.min())
+    history = _history_until(interim, last_historical_year)
+
+    for x_lim in ((2000, 2050), (2000, 2100), (2000, 2500)):
+        _plot_annual(
+            {"historical projection": history, "MAGICC median": median, "harmonised": annual_mean},
+            f"{interim.gas}, MAGICC projections (dashed) and harmonised (solid)",
+            x_lim=x_lim,
+            marked_years=(last_historical_year,),
+            dashed=("MAGICC median",),
+        )
+
+
+def plot_one_box_vs_magicc(interim: Interim) -> None:
+    """
+    Compare the one-box projections with the harmonised MAGICC projections (which are used)
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    harmonised = interim.load_table("annual-mean")
+    one_box_projection = interim.load_table("one-box-annual-mean").reindex(harmonised.index)
+    last_historical_year = int(harmonised.columns.min())
+    history = _history_until(interim, last_historical_year)
+
+    for x_lim in ((2000, 2100), (2000, 2500)):
+        _plot_annual(
+            {"historical projection": history, "harmonised MAGICC": harmonised, "one-box": one_box_projection},
+            f"{interim.gas}, harmonised MAGICC (solid) and one-box (dashed)",
+            x_lim=x_lim,
+            marked_years=(last_historical_year,),
+            dashed=("one-box",),
+        )
+
+    difference = harmonised - one_box_projection
+    _plot_annual(
+        {"": difference}, f"{interim.gas}, harmonised MAGICC minus one-box", marked_years=(last_historical_year,)
+    )
+
+    years = [y for y in (2050, 2100, 2300, 2500) if y in harmonised.columns]
+    print(f"harmonised MAGICC minus one-box ({_units(difference)}):")
+    print(difference[years].droplevel(["unit", "ghg"]).to_string(float_format="{:.3g}".format))
+    # Where concentrations are small, small differences can be large relative ones
+    print("\nharmonised MAGICC minus one-box, relative to one-box (%):")
+    print((100 * difference / one_box_projection)[years].droplevel(["unit", "ghg"]).round(1).to_string())
 
 
 def plot_monthly_mean(interim: Interim) -> None:
