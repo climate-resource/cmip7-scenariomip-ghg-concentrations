@@ -32,21 +32,6 @@ interim = dt.load_interim(RUN_ID, gas="hfc152a")
 dt.print_input_data(interim)
 
 # %% [markdown]
-# ## One-box projections (only for comparison)
-#
-# Each scenario's concentrations are projected from its emissions with a one-box model,
-# in which the gas is emitted into one well-mixed box and decays with its lifetime:
-#
-# $$\frac{dC}{dt} = \alpha E - \frac{C}{\tau}$$
-#
-# where $C$ is the concentration, $E$ the emissions (in mass units per year),
-# $\alpha$ the factor that converts mass into concentration and $\tau$ the lifetime.
-# Each scenario starts from the historical concentration in the last historical year.
-
-# %%
-dt.plot_one_box_projection(interim)
-
-# %% [markdown]
 # ## MAGICC projections, harmonised to history
 #
 # MAGICC is run on each scenario's emissions with 600 parameter sets (`pixi run run-magicc`),
