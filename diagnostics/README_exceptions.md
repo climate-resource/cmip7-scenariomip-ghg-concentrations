@@ -81,3 +81,32 @@ next to the MAGICC median (`magicc-median.feather`) and the harmonised MAGICC pr
 
 The same second adjustment of the latitudinal gradient as for hfc125 (see above).
 It is needed in all 7 scenarios, for each of these gases.
+
+## n2o: convergence time, and two latitudinal gradient patterns
+
+n2o is projected with MAGICC, harmonised to the historical concentrations, with two differences from the other gases.
+
+**Convergence time.** The harmonised projection converges back to MAGICC's over 75 years,
+instead of 3 lifetimes (which would be 327 years).
+In the port, this is `CONVERGENCE_TIMES` in `harmonised_magicc.py`.
+
+**Latitudinal gradient.** The gradient is the sum of two patterns instead of one:
+
+- the strength of the first pattern is scaled with total n2o emissions.
+  The slope comes from a regression on the historical data, calculated in the workflow
+  (for other gases, it is read from the Zenodo archive).
+- the strength of the second pattern is kept constant.
+
+In the port, the list is `GASES_WITH_TWO_PATTERNS` in `latitudinal_gradient.py`.
+The data behind the regression is saved as `latitudinal-gradient-regression.feather` in the interim folder.
+
+Two details of the original code look unintended. The port keeps them so that results stay identical:
+
+- **The regression starts in 1988.** The original code looks for the first year in which the strength changes
+  (1990, it is constant before), but uses its position in the data, 1988, as if it were the year.
+  So the regression includes two extra years in which the strength is still constant.
+  Starting in 1990 instead would make the slope 21% smaller
+  (a difference of up to about 0.09 ppb in the gradient in 2100, in scenario vl).
+- **The second pattern's strength is not constant in 2023.** The historical concentrations end in 2022,
+  but the strengths go up to 2023. The second pattern's strength has its historical value in 2023 (-0.196)
+  and goes back to the value of 2022 (-0.124) from 2024 on.

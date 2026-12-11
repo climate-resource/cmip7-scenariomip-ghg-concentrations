@@ -28,7 +28,7 @@ from cmip7_scenariomip_ghg_generation.references import (
 )
 from cmip7_scenariomip_ghg_generation.units import Q, get_only
 
-GASES = ("hfc134a", "hfc152a", "hfc23", "hfc245fa", "hfc32", "hfc365mfc")
+GASES = ("hfc134a", "hfc152a", "hfc23", "hfc245fa", "hfc32", "hfc365mfc", "n2o")
 """Gases that use harmonised MAGICC projections and have been ported"""
 
 INPUT = "magicc_output"
@@ -52,6 +52,9 @@ REFERENCES_EXTENSIONS = (SANDSTAD_ET_AL_2026,)
 
 CONVERGENCE_LIFETIMES = 3
 """Number of lifetimes after the last historical year in which the projection converges back to MAGICC's"""
+
+CONVERGENCE_TIMES = {"n2o": Q(75, "yr")}
+"""Convergence times of the gases that don't use `CONVERGENCE_LIFETIMES`"""
 
 
 def harmonise(magicc_median: pd.DataFrame, historical: xr.DataArray, gas: str) -> pd.DataFrame:
@@ -80,7 +83,11 @@ def harmonise(magicc_median: pd.DataFrame, historical: xr.DataArray, gas: str) -
     target = _to_timeseries(historical_annual["year"].values, historical_annual.values, historical.attrs["units"])
 
     harmonisation_time = target.time_axis.bounds.max().m
-    convergence_time = harmonisation_time + GHG_LIFETIMES[gas].to("yr").m * CONVERGENCE_LIFETIMES
+    if gas in CONVERGENCE_TIMES:
+        convergence_time = harmonisation_time + CONVERGENCE_TIMES[gas].to("yr").m
+    else:
+        convergence_time = harmonisation_time + GHG_LIFETIMES[gas].to("yr").m * CONVERGENCE_LIFETIMES
+
     years = np.arange(harmonisation_time, magicc_median.columns.max() + 1)
 
     out = []

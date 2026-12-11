@@ -27,7 +27,7 @@ from cmip7_scenariomip_ghg_generation.generate import (
 from cmip7_scenariomip_ghg_generation.gridded import create_all_grids
 from cmip7_scenariomip_ghg_generation.inputs import download_path
 from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emissions
-from cmip7_scenariomip_ghg_generation.latitudinal_gradient import GASES_WITH_CONSTANT_GRADIENT
+from cmip7_scenariomip_ghg_generation.latitudinal_gradient import GASES_WITH_CONSTANT_GRADIENT, fit_regression
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR, convert_year_month_to_time
 
 
@@ -202,6 +202,10 @@ def _last_historical_year(interim: Interim) -> int:
     return int(interim.load_table("annual-mean").columns.min())
 
 
+MAX_LINES_LEGEND_INSIDE = 8
+"""Maximum number of lines for which the legend goes inside the plot"""
+
+
 def _plot_annual(
     lines: dict[str, pd.DataFrame],
     title: str,
@@ -235,7 +239,11 @@ def _plot_annual(
 
     if x_lim is not None:
         ax.set_xlim(x_lim)
-    if len(ax.get_lines()) > 1:
+    n_lines = len(ax.get_lines())
+    if n_lines > MAX_LINES_LEGEND_INSIDE:
+        # Next to the plot, so it doesn't hide the lines
+        ax.legend(fontsize="small", loc="upper left", bbox_to_anchor=(1.02, 1))
+    elif n_lines > 1:
         ax.legend(fontsize="small")
 
     for year in marked_years:
@@ -291,11 +299,7 @@ def plot_one_box_projection(interim: Interim) -> None:
         Intermediate data
     """
     emissions = interim.load_table("scenario-emissions")
-    if interim.gas in one_box.GASES_FOR_COMPARISON_WITH_MAGICC:
-        annual_mean = interim.load_table("one-box-annual-mean")
-    else:
-        annual_mean = interim.load_table("annual-mean")
-
+    annual_mean = interim.load_table("annual-mean")
     last_historical_year = int(annual_mean.columns.min())
     history = _history_until(interim, last_historical_year)
 
@@ -509,9 +513,58 @@ def plot_inverse_emissions(interim: Interim) -> None:
     plt.show()
 
 
+def plot_gradient_regression(interim: Interim) -> None:
+    """
+    Plot the regression of the latitudinal gradient's strength (first pattern) against historical emissions
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    data = interim.load_table("latitudinal-gradient-regression")
+    slope, intercept = fit_regression(data)
+    unit = _units(get_mass_emissions(interim.load_table("scenario-emissions"), interim.gas))
+
+    fig, ax = plt.subplots()
+    points = ax.scatter(data["emissions"], data["strength"], c=data.index, cmap="viridis", label="historical")
+    ax.plot(data["emissions"], slope * data["emissions"] + intercept, color="tab:orange", label="regression")
+    fig.colorbar(points, label="year")
+    ax.set_xlabel(f"emissions ({unit})")
+    ax.set_ylabel("strength of pattern 0 (dimensionless)")
+    ax.set_title(f"{interim.gas}, regression, {data.index.min()}-{data.index.max()}")
+    ax.legend(fontsize="small")
+    ax.grid()
+    plt.show()
+    print(f"slope: {slope:.4g} per {unit}, intercept: {intercept:.4g}")
+
+
+def plot_gradient_patterns(interim: Interim) -> None:
+    """
+    Plot the patterns (EOFs) of the latitudinal gradient
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    patterns = interim.load_dataset("latitudinal-gradient")["eofs"]
+    fig, ax = plt.subplots()
+    for eof in patterns["eof"].values:
+        ax.plot(patterns["lat"], patterns.sel(eof=eof), marker="o", label=f"pattern {eof}")
+
+    ax.axhline(0.0, color="gray", linewidth=0.5)
+    ax.set_xlabel("latitude")
+    ax.set_ylabel(patterns.attrs["units"])
+    ax.set_title(f"{interim.gas}, patterns of the latitudinal gradient")
+    ax.legend(fontsize="small")
+    ax.grid()
+    plt.show()
+
+
 def plot_latitudinal_gradient(interim: Interim, emissions: str = "inverse-emissions") -> None:
     """
-    Plot the principal component of the latitudinal gradient, and the emissions it is scaled with
+    Plot the principal components of the latitudinal gradient, and the emissions the first is scaled with
 
     Parameters
     ----------
@@ -522,16 +575,24 @@ def plot_latitudinal_gradient(interim: Interim, emissions: str = "inverse-emissi
         Name of the intermediate data with the emissions the gradient is scaled with
     """
     mass_emissions = get_mass_emissions(interim.load_table(emissions), interim.gas)
-    principal_component = interim.load_dataset("latitudinal-gradient")["principal-components-monthly"]
+    strengths = interim.load_dataset("latitudinal-gradient")["principal-components-monthly"]
+    if "eof" not in strengths.dims:
+        # Runs made before gases with two patterns were added
+        strengths = strengths.expand_dims(eof=[0])
 
-    fig, axes = plt.subplots(nrows=2, figsize=(8, 8), sharex=True)
+    eofs = strengths["eof"].values
+    names = [f", pattern {eof}" if eofs.size > 1 else "" for eof in eofs]
+
+    fig, axes = plt.subplots(nrows=1 + eofs.size, figsize=(8, 4 * (1 + eofs.size)), sharex=True)
     for scenario, values in zip(mass_emissions.index.get_level_values("scenario"), mass_emissions.values):
         axes[0].plot(mass_emissions.columns, values, color=SCENARIO_COLOURS.get(scenario), label=scenario)
     axes[0].set_ylabel(_units(mass_emissions))
-    _plot_by_scenario(axes[1], principal_component.groupby("time.year").mean(), x="year")
     axes[0].set_title(f"{interim.gas}, {emissions.replace('-', ' ')}")
-    axes[1].set_title("strength of latitudinal gradient, annual means")
-    axes[1].set_ylabel("strength (dimensionless)")
+    for ax, eof, name in zip(axes[1:], eofs, names):
+        _plot_by_scenario(ax, strengths.sel(eof=eof).groupby("time.year").mean(), x="year")
+        ax.set_title(f"strength of latitudinal gradient{name}, annual means")
+        ax.set_ylabel("strength (dimensionless)")
+
     last_historical_year = _last_historical_year(interim)
     for ax in axes:
         _mark_present_day(ax, last_historical_year, str(last_historical_year))
@@ -539,15 +600,15 @@ def plot_latitudinal_gradient(interim: Interim, emissions: str = "inverse-emissi
 
     plt.show()
 
-    fig, axes = plt.subplots(ncols=2, figsize=(10, 4))
-    first_year = int(principal_component["time"].dt.year.min()) + 1
-    for last_year, ax in zip((2500, first_year + 13), axes):
-        years = np.arange(first_year, last_year + 1)
-        _plot_by_scenario(
-            ax, principal_component.sel(time=principal_component["time"].dt.year.isin(years)), x="time", alpha=0.6
-        )
-        ax.set_title(f"strength, monthly, {first_year}-{last_year}")
-        ax.set_ylabel("strength (dimensionless)")
+    fig, axes = plt.subplots(nrows=eofs.size, ncols=2, figsize=(10, 4 * eofs.size), squeeze=False)
+    first_year = int(strengths["time"].dt.year.min()) + 1
+    for row, eof, name in zip(axes, eofs, names):
+        for last_year, ax in zip((2500, first_year + 13), row):
+            years = np.arange(first_year, last_year + 1)
+            strength = strengths.sel(eof=eof, time=strengths["time"].dt.year.isin(years))
+            _plot_by_scenario(ax, strength, x="time", alpha=0.6)
+            ax.set_title(f"strength{name}, monthly, {first_year}-{last_year}")
+            ax.set_ylabel("strength (dimensionless)")
 
     plt.tight_layout()
     plt.show()

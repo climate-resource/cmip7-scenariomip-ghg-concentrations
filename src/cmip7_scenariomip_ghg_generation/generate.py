@@ -347,8 +347,15 @@ def _grid_and_write(
         gradient_history = latitudinal_gradient.constant_history(
             _load_historical(gas, config, monthly=True), _load_historical(gas, config, monthly=True, zonal=True), gas
         )
+    elif gas in latitudinal_gradient.GASES_WITH_TWO_PATTERNS:
+        gradient_history = latitudinal_gradient.load_history_with_regression(
+            historical_interim, projection.emissions, config.scenario_emissions.harmonisation_year, gas
+        )
     else:
         gradient_history = latitudinal_gradient.load_history(historical_interim, gas)
+
+    if gradient_history.regression is not None:
+        _save(gradient_history.regression, interim / "latitudinal-gradient-regression.feather")
 
     gradient = latitudinal_gradient.scale_with_emissions(
         projection.emissions, gradient_history, int(projection.annual_mean.columns.min()), gas
