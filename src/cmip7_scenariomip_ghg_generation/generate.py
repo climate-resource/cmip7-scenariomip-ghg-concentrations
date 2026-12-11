@@ -8,13 +8,13 @@ import logging
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 import pandas as pd
 import xarray as xr
 from input4mips_validation.cvs import Input4MIPsCVs
 
 from cmip7_scenariomip_ghg_generation import (
+    equivalent_species,
     esgf_files,
     gridded,
     harmonised_magicc,
@@ -31,6 +31,7 @@ from cmip7_scenariomip_ghg_generation import (
     wmo_2022,
 )
 from cmip7_scenariomip_ghg_generation.config import Config, ConfigError, LocalInput, interim_dir, load_config
+from cmip7_scenariomip_ghg_generation.constants import EQUIVALENT_SPECIES_COMPONENTS
 from cmip7_scenariomip_ghg_generation.references import SCENARIO_REFERENCES, ReferenceInfo
 from cmip7_scenariomip_ghg_generation.units import get_only
 
@@ -88,10 +89,16 @@ def generate(config_file: Path) -> Path:
         *western_et_al_2024.GASES,
         *one_box.GASES,
         *harmonised_magicc.GASES,
+        *equivalent_species.GASES,
     )
     if unsupported := [gas for gas in config.run.gases if gas not in supported]:
         msg = f"[run] gases: not supported (yet): {', '.join(unsupported)}"
         raise ConfigError(msg)
+
+    for species in (gas for gas in config.run.gases if gas in equivalent_species.GASES):
+        if missing := [c for c in EQUIVALENT_SPECIES_COMPONENTS[species] if c not in config.run.gases]:
+            msg = f"[run] gases: {species} also needs {', '.join(missing)}"
+            raise ConfigError(msg)
 
     if config.bundle.exists():
         msg = f"{config.bundle} already exists. Use another run id or delete that folder."
@@ -103,15 +110,18 @@ def generate(config_file: Path) -> Path:
     config.bundle.mkdir(parents=True)
     shutil.copyfile(config_file, config.bundle / "config.toml")
 
-    for gas in config.run.gases:
+    # Equivalent species are made from the other gases' files, so they come last
+    for gas in sorted(config.run.gases, key=lambda gas: gas in equivalent_species.GASES):
         if gas in wmo_2022.GASES:
             generate_wmo_2022_gas(gas, config, cvs)
         elif gas in western_et_al_2024.GASES:
             generate_western_et_al_2024_gas(gas, config, cvs)
         elif gas in one_box.GASES:
             generate_one_box_gas(gas, config, cvs)
-        else:
+        elif gas in harmonised_magicc.GASES:
             generate_harmonised_magicc_gas(gas, config, cvs)
+        else:
+            generate_equivalent_species(gas, config, cvs)
 
     return config.bundle
 
@@ -135,7 +145,7 @@ def generate_wmo_2022_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     projection = _project(gas, source, config)
     # The other steps need information from the history
     if gas not in wmo_2022.GASES_WITHOUT_HISTORY:
-        _grid_and_write(projection, gas, _same_references(wmo_2022.REFERENCES, config), config, cvs)
+        _grid_and_write(projection, gas, config, cvs)
 
 
 def generate_western_et_al_2024_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
@@ -155,7 +165,7 @@ def generate_western_et_al_2024_gas(gas: str, config: Config, cvs: Input4MIPsCVs
     """
     source = western_et_al_2024.read(inputs.get_file(config.inputs.western_et_al_2024, config.run.downloads))
     projection = _project(gas, western_et_al_2024.extend(source, gas), config)
-    _grid_and_write(projection, gas, _same_references(western_et_al_2024.REFERENCES, config), config, cvs)
+    _grid_and_write(projection, gas, config, cvs)
 
 
 def generate_one_box_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
@@ -180,7 +190,7 @@ def generate_one_box_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     annual_mean = one_box.project(emissions, historical, gas)
     _save(annual_mean, interim_dir(config.bundle, gas) / "annual-mean.feather")
 
-    _grid_and_write_scenarios(annual_mean, historical, emissions, gas, one_box, config, cvs)
+    _grid_and_write_scenarios(annual_mean, historical, emissions, gas, config, cvs)
 
 
 def generate_harmonised_magicc_gas(gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
@@ -216,7 +226,66 @@ def generate_harmonised_magicc_gas(gas: str, config: Config, cvs: Input4MIPsCVs)
     annual_mean = harmonised_magicc.harmonise(magicc_median, historical, gas)
     _save(annual_mean, interim / "annual-mean.feather")
 
-    _grid_and_write_scenarios(annual_mean, historical, emissions, gas, harmonised_magicc, config, cvs)
+    _grid_and_write_scenarios(annual_mean, historical, emissions, gas, config, cvs)
+
+
+def generate_equivalent_species(species: str, config: Config, cvs: Input4MIPsCVs) -> None:
+    """
+    Generate all files for an equivalent species
+
+    The files of all its components have to exist already.
+
+    Parameters
+    ----------
+    species
+        Equivalent species
+
+    config
+        Configuration
+
+    cvs
+        Controlled vocabularies (CVs)
+    """
+    interim = interim_dir(config.bundle, species)
+    components = EQUIVALENT_SPECIES_COMPONENTS[species]
+    out_dir = _esgf_ready_dir(config)
+
+    zonal_monthly = {}
+    contributions = {}
+    for scenario in config.scenarios:
+        logger.info("%s: combining components for %s", species, scenario)
+        zonal_monthly[scenario], contributions[scenario] = equivalent_species.combine(
+            {gas: equivalent_species.load_component(out_dir, gas, scenario) for gas in components}, species
+        )
+
+    _save(
+        xr.concat(
+            [v.pint.dequantify().assign_coords(scenario=k) for k, v in zonal_monthly.items()], dim="scenario"
+        ).rename(species),
+        interim / "zonal-monthly.nc",
+    )
+    _save(pd.concat(contributions, names=["scenario"]), interim / "contributions.feather")
+
+    for scenario in config.scenarios:
+        logger.info("%s: writing files for %s", species, scenario)
+        # Like the original workflow, use the reference gas' references, without those that only apply to extensions
+        references, _ = _get_references(equivalent_species.get_reference_gas(species), scenario, config)
+        esgf_files.write(
+            gridded.create_all_grids(zonal_monthly[scenario]),
+            gas=species,
+            scenario=scenario,
+            references=references,
+            references_extension=references,
+            esgf=config.esgf,
+            cvs=cvs,
+            out_dir=out_dir,
+            comment=f"{species} is the equivalent of {', '.join(sorted(components))}. {esgf_files.COMMENT}",
+        )
+
+
+def _esgf_ready_dir(config: Config) -> Path:
+    """Get the folder for the ESGF-ready files"""
+    return config.bundle / "data" / "processed" / "esgf-ready"
 
 
 def _magicc_folder(config: Config) -> Path:
@@ -254,7 +323,6 @@ def _grid_and_write_scenarios(  # noqa: PLR0913
     historical: xr.DataArray,
     emissions: pd.DataFrame,
     gas: str,
-    group: _GroupOfGases,
     config: Config,
     cvs: Input4MIPsCVs,
 ) -> None:
@@ -262,21 +330,13 @@ def _grid_and_write_scenarios(  # noqa: PLR0913
     Create gridded concentrations from a projection per scenario, and write the ESGF-ready files
 
     The latitudinal gradient is scaled with the emissions.
-    The references are those of the group of gases, after the scenario's own.
     """
     projection = _Projection(
         annual_mean=annual_mean,
         monthly_mean=_create_monthly_mean(monthly.stitch_history(annual_mean, historical, gas), gas, config),
         emissions=emissions,
     )
-    references = {
-        name: (
-            (SCENARIO_REFERENCES[(scenario.model, name)], *group.REFERENCES),
-            (SCENARIO_REFERENCES[(scenario.model, name)], *group.REFERENCES, *group.REFERENCES_EXTENSIONS),
-        )
-        for name, scenario in config.scenarios.items()
-    }
-    _grid_and_write(projection, gas, references, config, cvs)
+    _grid_and_write(projection, gas, config, cvs)
 
 
 def _project(gas: str, source: pd.DataFrame, config: Config) -> _Projection:
@@ -330,25 +390,25 @@ def _create_monthly_mean(with_history: pd.DataFrame, gas: str, config: Config) -
     return monthly_mean
 
 
-class _GroupOfGases(Protocol):
-    """Module of a group of gases that is projected per scenario"""
-
-    REFERENCES: tuple[ReferenceInfo, ...]
-    REFERENCES_EXTENSIONS: tuple[ReferenceInfo, ...]
+_References = tuple[tuple[ReferenceInfo, ...], tuple[ReferenceInfo, ...]]
+"""References for a scenario, and for its extension"""
 
 
-_References = dict[str, tuple[tuple[ReferenceInfo, ...], tuple[ReferenceInfo, ...]]]
-"""References by CMIP scenario name: those for the scenario, and those for its extension"""
+def _get_references(gas: str, scenario: str, config: Config) -> _References:
+    """Get the references for a gas and scenario"""
+    if gas in wmo_2022.GASES:
+        return wmo_2022.REFERENCES, wmo_2022.REFERENCES
+
+    if gas in western_et_al_2024.GASES:
+        return western_et_al_2024.REFERENCES, western_et_al_2024.REFERENCES
+
+    group = one_box if gas in one_box.GASES else harmonised_magicc
+    references = (SCENARIO_REFERENCES[(config.scenarios[scenario].model, scenario)], *group.REFERENCES)
+
+    return references, (*references, *group.REFERENCES_EXTENSIONS)
 
 
-def _same_references(references: tuple[ReferenceInfo, ...], config: Config) -> _References:
-    """Use the same references for every scenario and extension"""
-    return {name: (references, references) for name in config.scenarios}
-
-
-def _grid_and_write(
-    projection: _Projection, gas: str, references: _References, config: Config, cvs: Input4MIPsCVs
-) -> None:
+def _grid_and_write(projection: _Projection, gas: str, config: Config, cvs: Input4MIPsCVs) -> None:
     """
     Create gridded concentrations from a projection and write the ESGF-ready files
 
@@ -415,15 +475,16 @@ def _grid_and_write(
     for scenario in config.scenarios:
         projection_scenario = scenario if scenario in zonal_monthly else get_only(projection_scenarios, "projection")
         logger.info("%s: writing files for %s", gas, scenario)
+        references, references_extension = _get_references(gas, scenario, config)
         esgf_files.write(
             gridded.create_all_grids(zonal_monthly[projection_scenario]),
             gas=gas,
             scenario=scenario,
-            references=references[scenario][0],
-            references_extension=references[scenario][1],
+            references=references,
+            references_extension=references_extension,
             esgf=config.esgf,
             cvs=cvs,
-            out_dir=config.bundle / "data" / "processed" / "esgf-ready",
+            out_dir=_esgf_ready_dir(config),
         )
 
 

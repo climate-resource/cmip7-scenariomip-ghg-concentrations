@@ -53,6 +53,9 @@ gases = [
     "n2o",
     "ch4",
     "co2",
+    "cfc11eq",
+    "cfc12eq",
+    "hfc134aeq",
 ]
 output_root = "output-bundles"
 downloads = "new_data/raw/downloads"    # downloaded inputs, shared by all runs

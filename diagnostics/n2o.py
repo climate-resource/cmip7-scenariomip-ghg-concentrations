@@ -47,8 +47,8 @@ dt.print_input_data(interim)
 dt.plot_harmonised_magicc_projection(interim)
 
 # %% [markdown]
-# there is a noticeable bump before harmonization: it's possible that MAGICC grows too slowly, 
-# and we should look into whether MAGICC is using data only up to 2015 and then runinng only on emissions. 
+# there is a noticeable bump before harmonization: it's possible that MAGICC grows too slowly,
+# and we should look into whether MAGICC is using data only up to 2015 and then runinng only on emissions.
 # See below for more details.
 
 # %% [markdown]

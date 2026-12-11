@@ -16,9 +16,19 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from cmip7_scenariomip_ghg_generation import harmonised_magicc, one_box, western_et_al_2024, wmo_2022
+from cmip7_scenariomip_ghg_generation import (
+    equivalent_species,
+    harmonised_magicc,
+    one_box,
+    western_et_al_2024,
+    wmo_2022,
+)
 from cmip7_scenariomip_ghg_generation.config import REPO_ROOT, Download, LocalInput, interim_dir, load_config
-from cmip7_scenariomip_ghg_generation.constants import GHG_LIFETIMES
+from cmip7_scenariomip_ghg_generation.constants import (
+    EQUIVALENT_SPECIES_COMPONENTS,
+    GHG_LIFETIMES,
+    GHG_RADIATIVE_EFFICIENCIES,
+)
 from cmip7_scenariomip_ghg_generation.generate import (
     HISTORICAL_FILE_PATTERN,
     HISTORICAL_MONTHLY_FILE_PATTERN,
@@ -32,6 +42,7 @@ from cmip7_scenariomip_ghg_generation.latitudinal_gradient import (
     GASES_WITH_CONSTANT_GRADIENT,
 )
 from cmip7_scenariomip_ghg_generation.regression import fit_line
+from cmip7_scenariomip_ghg_generation.single_projection import LAST_HISTORICAL_YEAR
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR, convert_year_month_to_time
 
 
@@ -207,6 +218,10 @@ def _end_of_year(year: int) -> cftime.DatetimeGregorian:
 
 def _last_historical_year(interim: Interim) -> int:
     """Get the last historical year"""
+    if interim.gas in equivalent_species.GASES:
+        # Made from gridded concentrations, so there is no projection of annual means
+        return LAST_HISTORICAL_YEAR
+
     return int(interim.load_table("annual-mean").columns.min())
 
 
@@ -802,6 +817,84 @@ def plot_latitudinal_gradient(interim: Interim, emissions: str = "inverse-emissi
 
     plt.tight_layout()
     plt.show()
+
+
+def print_components(interim: Interim) -> None:
+    """
+    Print the components of an equivalent species, with their radiative efficiencies
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    reference = equivalent_species.get_reference_gas(interim.gas)
+    efficiencies = pd.Series(
+        {
+            gas: GHG_RADIATIVE_EFFICIENCIES[gas].to("W / m^2 / ppb").m
+            for gas in EQUIVALENT_SPECIES_COMPONENTS[interim.gas]
+        }
+    )
+    print(f"{interim.gas}: {efficiencies.size} components, expressed as concentration of {reference}\n")
+    print(
+        pd.DataFrame(
+            {
+                "radiative efficiency (W / m^2 / ppb)": efficiencies,
+                f"weight, relative to {reference}": efficiencies / efficiencies[reference],
+            }
+        )
+        .sort_values(f"weight, relative to {reference}", ascending=False)
+        .to_string(float_format="{:.3f}".format)
+    )
+
+
+def plot_contributions(interim: Interim, scenario: str, n_shown: int = 8) -> None:
+    """
+    Plot how much each component contributes to an equivalent species
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+
+    scenario
+        Scenario to show in the stacked plots and the table
+
+    n_shown
+        Number of components to show on their own, the others are added up
+    """
+    contributions = interim.load_table("contributions")
+    last_historical_year = _last_historical_year(interim)
+
+    _plot_annual(
+        {"": contributions.groupby(["unit", "scenario"]).sum()},
+        f"{interim.gas}, annual global mean",
+        x_lim=(last_historical_year, 2500),
+    )
+
+    of_scenario = contributions.xs(scenario, level="scenario").droplevel("unit")
+    largest = of_scenario.max(axis="columns").nlargest(n_shown).index
+    shown = of_scenario.loc[largest]
+    others = of_scenario.drop(index=largest)
+    if not others.empty:
+        shown = pd.concat([shown, others.sum().to_frame(f"{others.shape[0]} others").T])
+
+    for last_year in (2100, 2500):
+        fig, ax = plt.subplots()
+        part = shown.loc[:, :last_year]
+        ax.stackplot(part.columns, part.to_numpy(), labels=part.index, colors=plt.get_cmap("tab20").colors)
+        ax.set_xlim(part.columns.min(), last_year)
+        ax.set_ylabel(_units(contributions))
+        ax.set_title(f"{interim.gas}, contributions of the components, scenario {scenario}")
+        # In the same order as in the plot
+        handles, labels = ax.get_legend_handles_labels()
+        ax.legend(handles[::-1], labels[::-1], fontsize="small", loc="center left", bbox_to_anchor=(1.02, 0.5))
+        plt.show()
+
+    years = [last_historical_year, 2050, 2100, 2300, 2500]
+    share = 100 * of_scenario[years] / of_scenario[years].sum()
+    print(f"share of each component (%), scenario {scenario}:")
+    print(share.sort_values(last_historical_year, ascending=False).to_string(float_format="{:.1f}".format))
 
 
 def plot_gridded(interim: Interim, scenario: str | None = None) -> None:

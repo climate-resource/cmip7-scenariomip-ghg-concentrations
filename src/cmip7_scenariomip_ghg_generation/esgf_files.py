@@ -125,6 +125,7 @@ def write(  # noqa: PLR0913
     esgf: EsgfConfig,
     cvs: Input4MIPsCVs,
     out_dir: Path,
+    comment: str = COMMENT,
 ) -> None:
     """
     Write all ESGF-ready files of a gas and scenario
@@ -155,6 +156,9 @@ def write(  # noqa: PLR0913
 
     out_dir
         Folder in which to write the files
+
+    comment
+        Comment to write in the files
     """
     years = concentrations.global_annual["time"].dt.year.values
     first_year, last_year = int(years[0]), int(years[-1])
@@ -188,6 +192,7 @@ def write(  # noqa: PLR0913
                 ),
                 non_input4mips_metadata={**FUNDING, **_references_metadata(part_references)},
                 doi=esgf.doi,
+                comment=comment,
                 cvs=cvs,
                 out_dir=out_dir,
             )
@@ -228,6 +233,7 @@ def _write_file(  # noqa: PLR0913
     metadata_minimum: Input4MIPsDatasetMetadataDataProducerMinimum,
     non_input4mips_metadata: dict[str, Any],
     doi: str,
+    comment: str,
     cvs: Input4MIPsCVs,
     out_dir: Path,
 ) -> None:
@@ -239,8 +245,7 @@ def _write_file(  # noqa: PLR0913
             dimensions=tuple(str(v) for v in ds[gas].dims),
             time_dimension="time",
             standard_and_or_long_names={
-                gas: {"standard_name": VARIABLE_TO_STANDARD_NAME_RENAMING[gas],
-                       "long_name": gas},
+                gas: {"standard_name": VARIABLE_TO_STANDARD_NAME_RENAMING[gas], "long_name": gas},
             },
             add_time_bounds=partial(add_time_bounds, monthly_time_bounds=not is_annual, yearly_time_bounds=is_annual),
         ),
@@ -254,7 +259,7 @@ def _write_file(  # noqa: PLR0913
 
     Input4MIPsDataset(
         data=data,
-        metadata=evolve(prepared.metadata, product="derived", comment=COMMENT, doi=doi),
+        metadata=evolve(prepared.metadata, product="derived", comment=comment, doi=doi),
         cvs=cvs,
         non_input4mips_metadata=non_input4mips_metadata,
     ).write(out_dir)

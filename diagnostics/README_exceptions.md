@@ -154,3 +154,24 @@ Of the two potential bugs described for n2o:
   which changes the slope by 0.003%.
 - **The second pattern's strength in 2023** changes too: it is 0.13 in 2022, 0.44 in 2023,
   and 0.13 again from 2024 on. This changes the gradient by up to 0.29 ppm, at 37.5 degrees north in July 2023.
+
+## cfc11eq, cfc12eq, hfc134aeq: equivalent species
+
+These are not gases, but groups of gases expressed as the concentration of a single reference gas
+(cfc11, cfc12 and hfc134a): the concentration that has the same radiative effect as all components together.
+Each component is weighted with its radiative efficiency
+(`EQUIVALENT_SPECIES_COMPONENTS` and `GHG_RADIATIVE_EFFICIENCIES` in `constants.py`, code in `equivalent_species.py`):
+
+- cfc11eq: 39 components, all the halogenated gases we publish except cfc12
+- cfc12eq: 17 components, the gases with chlorine or bromine
+- hfc134aeq: 23 components, the fluorinated gases without chlorine or bromine
+
+So cfc11eq overlaps with the other two. To count every gas once, use either cfc12 and cfc11eq,
+or cfc12eq and hfc134aeq.
+
+- **They need all their components in the same run.** They are made from the components' published 15-degree files,
+  so they are generated last. A configuration with an equivalent species but not all its components is an error.
+- **References.** As in the original workflow, the files have the references of the reference gas only,
+  not those of the other components, e.g. cfc11eq only has those for WMO (2022).
+  For hfc134aeq, the extensions' files lack the reference that only applies to extensions.
+  The original code has the comment "be more careful with references".
