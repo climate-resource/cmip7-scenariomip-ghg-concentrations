@@ -106,7 +106,8 @@ Two details of the original code look unintended. The port keeps them so that re
   (1990, it is constant before), but uses its position in the data, 1988, as if it were the year.
   So the regression includes two extra years in which the strength is still constant.
   Starting in 1990 instead would make the slope 21% smaller
-  (a difference of up to about 0.09 ppb in the gradient in 2100, in scenario vl).
+  (a difference in the gradient of up to about 0.09 ppb in 2100, in scenario vl,
+  and 0.12 ppb from 2300 on, in all scenarios).
 - **The second pattern's strength is not constant in 2023.** The historical concentrations end in 2022,
   but the strengths go up to 2023. The second pattern's strength has its historical value in 2023 (-0.196)
-  and goes back to the value of 2022 (-0.124) from 2024 on.
+  and goes back to the value of 2022 (-0.123) from 2024 on.

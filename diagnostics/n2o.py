@@ -40,8 +40,16 @@ dt.print_input_data(interim)
 # then it converges back to MAGICC's median over 75 years
 # (gradient-aware harmonisation, adding a cubic to MAGICC's median).
 
+# %% [markdown]
+# The 75 years choice is due to the fact that the usual 3 lifetimes would mean for N2O more than 300 years.
+
 # %%
 dt.plot_harmonised_magicc_projection(interim)
+
+# %% [markdown]
+# there is a noticeable bump before harmonization: it's possible that MAGICC grows too slowly, 
+# and we should look into whether MAGICC is using data only up to 2015 and then runinng only on emissions. 
+# See below for more details.
 
 # %% [markdown]
 # ## Intermediate product: merging historical and future projections
@@ -107,5 +115,40 @@ dt.plot_gridded(interim, scenario=scenario)
 # %%
 
 # %%
+
+# %%
+
+# %% [markdown]
+# ## Potential bugs
+#
+# Two details of the latitudinal gradient look unintended (see README_exceptions.md).
+# Both come from the original workflow, and are kept so that the results stay identical to it.
+# The plots and tables below show what would change without them.
+# The global mean would stay the same.
+
+# %% [markdown]
+# ### Regression starts in 1988 instead of 1990
+#
+# The strength of pattern 0 is constant before 1990.
+# The original workflow means to start the regression where the strength first changes,
+# but uses the position in the data (1988) as if it were the year (1990).
+# So the regression includes two extra years (red points) in which the strength is still constant.
+#
+# These two points pull the regression line up at low emissions, and make it steeper.
+
+# %%
+dt.plot_regression_start(interim)
+
+# %% [markdown]
+# ### Strength of pattern 1 jumps in 2023
+#
+# The strength of pattern 1 is meant to keep its value of the last historical year (2022).
+# But the historical data of the patterns goes up to 2023, one year further than the concentrations.
+# In 2023, the value from that data is used, and from 2024 on, the one of 2022 again.
+#
+# The interpolation to monthly values turns this jump into a wobble that lasts a few years.
+
+# %%
+dt.plot_second_pattern_jump(interim)
 
 # %%

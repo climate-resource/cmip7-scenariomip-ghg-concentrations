@@ -25,7 +25,7 @@ from cmip7_scenariomip_ghg_generation.generate import (
     HISTORICAL_MONTHLY_ZONAL_FILE_PATTERN,
 )
 from cmip7_scenariomip_ghg_generation.gridded import create_all_grids
-from cmip7_scenariomip_ghg_generation.inputs import download_path
+from cmip7_scenariomip_ghg_generation.inputs import download_path, find_one, get_extracted_archive
 from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emissions
 from cmip7_scenariomip_ghg_generation.latitudinal_gradient import GASES_WITH_CONSTANT_GRADIENT, fit_regression
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR, convert_year_month_to_time
@@ -560,6 +560,150 @@ def plot_gradient_patterns(interim: Interim) -> None:
     ax.legend(fontsize="small")
     ax.grid()
     plt.show()
+
+
+def _load_historical_strengths(interim: Interim) -> xr.DataArray:
+    """Load the historical strengths of the latitudinal gradient's patterns, by year"""
+    config = load_config(interim.bundle / "config.toml")
+    folder = get_extracted_archive(config.inputs.historical_interim, config.run.downloads)
+    pieces = xr.load_dataset(find_one(folder, f"{interim.gas}_allyears-lat-gradient-eofs-pcs.nc"))
+
+    return pieces["principal-components"]
+
+
+def plot_regression_start(interim: Interim) -> None:
+    """
+    Show what changes if the regression starts in the year in which the strength of the first pattern first changes
+
+    Only for gases with two patterns, see README_exceptions.md.
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    data = interim.load_table("latitudinal-gradient-regression")
+    emissions = get_mass_emissions(interim.load_table("scenario-emissions"), interim.gas).droplevel(
+        ["unit", "variable"]
+    )
+    pattern = interim.load_dataset("latitudinal-gradient")["eofs"].sel(eof=0)
+    last_historical_year = _last_historical_year(interim)
+    strength = _load_historical_strengths(interim).sel(eof=0).to_series()
+
+    used_start = int(data.index.min())
+    change = strength.diff().iloc[1:]
+    first_change = int(change.index[change != 0.0][0])
+
+    print(f"first change in strength: {first_change}, regression starts in: {used_start}\n")
+    around = strength.loc[min(used_start, first_change) - 2 : max(used_start, first_change) + 2]
+    print(
+        pd.DataFrame(
+            {"strength of pattern 0": around, "in regression": ["yes" if y >= used_start else "" for y in around.index]}
+        ).to_string(float_format="{:.3f}".format)
+    )
+
+    # Years before the one in which the strength first changes
+    is_extra = data.index < first_change
+    used, corrected = fit_regression(data), fit_regression(data.loc[first_change:])
+    x = np.array([data["emissions"].min(), data["emissions"].max()])
+
+    fig, ax = plt.subplots()
+    ax.scatter(data.loc[~is_extra, "emissions"], data.loc[~is_extra, "strength"], color="gray", label="historical")
+    ax.scatter(
+        data.loc[is_extra, "emissions"], data.loc[is_extra, "strength"], color="tab:red", label="years before change"
+    )
+    for start, (slope, intercept), colour in ((used_start, used, "tab:orange"), (first_change, corrected, "tab:blue")):
+        ax.plot(x, slope * x + intercept, color=colour, label=f"starting in {start}, slope {slope:.3g}")
+
+    ax.set_xlabel(f"emissions ({_units(interim.load_table('scenario-emissions'))})")
+    ax.set_ylabel("strength of pattern 0 (dimensionless)")
+    ax.set_title(f"{interim.gas}, regression with and without the extra years")
+    ax.legend(fontsize="small")
+    ax.grid()
+    plt.show()
+
+    print(f"change in slope: {100 * (corrected[0] / used[0] - 1):.1f}%\n")
+
+    delta_emissions = emissions.subtract(emissions[last_historical_year], axis="rows")
+    delta_strength = delta_emissions * (corrected[0] - used[0])
+    years = [2050, 2100, 2300, 2500]
+    print(f"largest change in the gradient at any latitude ({pattern.attrs['units']}):")
+    print((delta_strength[years].abs() * float(np.abs(pattern).max())).to_string(float_format="{:.3f}".format))
+
+    fig, ax = plt.subplots()
+    for scenario, value in delta_strength[2100].items():
+        ax.plot(pattern["lat"], pattern * value, marker="o", color=SCENARIO_COLOURS.get(scenario), label=scenario)
+
+    ax.axhline(0.0, color="gray", linewidth=0.5)
+    ax.set_xlabel("latitude")
+    ax.set_ylabel(pattern.attrs["units"])
+    ax.set_title(f"{interim.gas}, change in gradient in 2100 if starting in {first_change}")
+    ax.legend(fontsize="small")
+    ax.grid()
+    plt.show()
+
+
+def plot_second_pattern_jump(interim: Interim) -> None:
+    """
+    Show what changes if the strength of the second pattern is constant from the last historical year on
+
+    Only for gases with two patterns, see README_exceptions.md.
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    gradient = interim.load_dataset("latitudinal-gradient").sel(eof=1)
+    # All scenarios have the same strength of the second pattern
+    monthly = gradient["principal-components-monthly"].isel(scenario=0)
+    pattern = gradient["eofs"]
+    last_historical_year = _last_historical_year(interim)
+    historical = _load_historical_strengths(interim).sel(eof=1).to_series()
+    constant = historical[last_historical_year]
+
+    annual = monthly.groupby("time.year").mean().to_series()
+    years = range(last_historical_year - 2, last_historical_year + 5)
+    print(
+        pd.DataFrame(
+            {
+                "historical data": historical.reindex(years),
+                "used": annual.reindex(years),
+                "if constant": pd.Series(constant, index=range(last_historical_year, years[-1] + 1)).reindex(years),
+            }
+        ).to_string(float_format="{:.3f}".format, na_rep="")
+    )
+
+    monthly = monthly.sel(time=monthly["time"].dt.year <= last_historical_year + 6)
+    time = monthly["time"].dt.year + (monthly["time"].dt.month - 0.5) / MONTHS_PER_YEAR
+    change = constant - monthly
+
+    fig, axes = plt.subplots(nrows=2, figsize=(8, 8), sharex=True)
+    axes[0].plot(time, monthly, color="tab:orange", label="used, monthly")
+    shown = annual.loc[: last_historical_year + 6]
+    axes[0].scatter(shown.index + 0.5, shown, color="tab:orange", label="used, annual mean")
+    axes[0].axhline(constant, color="tab:blue", label=f"if constant from {last_historical_year} on")
+    axes[0].set_ylabel("strength of pattern 1 (dimensionless)")
+    axes[0].set_title(f"{interim.gas}, strength of pattern 1")
+    for lat, colour in zip((-82.5, -7.5, 82.5), ("tab:green", "tab:purple", "tab:red")):
+        axes[1].plot(time, change * pattern.sel(lat=lat), color=colour, label=f"lat {lat}")
+
+    axes[1].set_ylabel(pattern.attrs["units"])
+    axes[1].set_title(f"change in gradient if constant from {last_historical_year} on")
+    for ax in axes:
+        # The historical data ends with the end of the last historical year
+        _mark_present_day(ax, last_historical_year + 1, f"end of {last_historical_year}")
+        ax.legend(fontsize="small")
+        ax.grid()
+
+    plt.show()
+
+    largest = np.abs(change * pattern)
+    when = largest.isel(largest.argmax(["time", "lat"]))
+    print(
+        f"largest change: {float(when):.3f} {pattern.attrs['units']}, at latitude {float(when['lat'])} "
+        f"in {when['time'].item().strftime('%B %Y')}"
+    )
 
 
 def plot_latitudinal_gradient(interim: Interim, emissions: str = "inverse-emissions") -> None:
