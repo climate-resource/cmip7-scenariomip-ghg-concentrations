@@ -122,10 +122,35 @@ ch4 works like n2o (see above), with these differences:
 - **Emissions for the latitudinal gradient:** the strength of the first pattern is scaled with fossil ch4 emissions,
   instead of total emissions. They come from a separate file, the input `fossil_emissions` in the configuration.
   In the port, the list is `GASES_SCALED_WITH_FOSSIL_EMISSIONS` in `latitudinal_gradient.py`.
-  MAGICC still uses total emissions (so fossil emissions plus wetlands, rice, livestock, etc). I assume it's to split natural and anthropogenice? And other gasses don't really have non-anthropogenic sources that change? 
+  MAGICC still uses total emissions (so fossil emissions plus wetlands, rice, livestock, etc). I assume it's to split natural and anthropogenice? And other (non CO2 and CH4) gasses don't really have non-anthropogenic sources that change?
 
 Of the two potential bugs described for n2o:
 
 - **The regression start** has no effect. The strength first changes in 288, long before the emissions start (1750).
 - **The second pattern's strength in 2023** has a larger effect than for n2o: it is 4.35 in 2022, 6.41 in 2023,
   and 4.35 again from 2024 on. This changes the gradient by up to 1.7 ppb, near the North Pole in July 2023.
+
+## co2: convergence time, seasonality based on plants, and two latitudinal gradient patterns
+
+**Convergence time.** 15 years. The original code gives no reason for the choice, and sets no lifetime for co2.
+
+**Latitudinal gradient.** Two patterns, the first scaled with fossil co2 emissions, like ch4 (see above).
+
+**Seasonality.** For other gases, the seasonality is scaled with the annual mean.
+For co2, it is a fixed part plus a pattern whose strength changes over time:
+
+- up to 2023, the strength comes from the observations
+- from then on, it changes with the net primary production (NPP) of plants, which MAGICC calculates for each scenario
+  (variable `CO2_CURRENT_NPP`, median over all runs).
+  The slope comes from a regression on 1981-2023 (R² = 0.76), calculated in the workflow.
+
+In the port, the list is `GASES_SCALED_WITH_NPP` in `seasonality.py`.
+The NPP and the data behind the regression are saved as `magicc-npp.feather` and `seasonality-regression.feather`
+in the interim folder.
+
+Of the two potential bugs described for n2o:
+
+- **The regression start** has no noticeable effect: the regression starts in 1750 instead of 1751,
+  which changes the slope by 0.003%.
+- **The second pattern's strength in 2023** changes too: it is 0.13 in 2022, 0.44 in 2023,
+  and 0.13 again from 2024 on. This changes the gradient by up to 0.29 ppm, at 37.5 degrees north in July 2023.

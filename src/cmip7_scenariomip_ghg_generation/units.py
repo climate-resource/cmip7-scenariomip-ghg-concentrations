@@ -75,7 +75,7 @@ def to_data_array(df: pd.DataFrame) -> xr.DataArray:
     return xr.DataArray(
         df.values,
         dims=["scenario", "year"],
-        coords=dict(scenario=df.index.get_level_values("scenario"), year=df.columns),
+        coords=dict(scenario=df.index.get_level_values("scenario"), year=df.columns.values),
     ).pint.quantify(units[0], unit_registry=ur)
 
 

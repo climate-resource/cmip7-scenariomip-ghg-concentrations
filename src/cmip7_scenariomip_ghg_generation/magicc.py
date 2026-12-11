@@ -278,6 +278,10 @@ def run_scenario(
     return results.pix.assign(run_mode=RUN_MODE)
 
 
+NPP_VARIABLE = "CO2_CURRENT_NPP"
+"""Variable with the net primary production (NPP), i.e. the productivity of plants"""
+
+
 def load_median_concentrations(folder: Path, scenarios: dict[str, Scenario], gas: str) -> pd.DataFrame:
     """
     Load the median over all runs of a gas' concentrations
@@ -304,17 +308,38 @@ def load_median_concentrations(folder: Path, scenarios: dict[str, Scenario], gas
     ValueError
         The results don't have exactly one variable for the gas' concentrations
     """
-    reader = get_db(folder).create_reader()
-    metadata = reader.metadata
-    climate_model = get_only(metadata.get_level_values("climate_model"), "climate model")
+    variables = get_db(folder).create_reader().metadata.get_level_values("variable").unique()
     variable = get_only(
-        [
-            v
-            for v in metadata.get_level_values("variable").unique()
-            if v.startswith("Atmospheric Concentrations") and v.lower().endswith(gas)
-        ],
+        [v for v in variables if v.startswith("Atmospheric Concentrations") and v.lower().endswith(gas)],
         f"concentrations variable for {gas}",
     )
+
+    return load_median(folder, scenarios, variable)
+
+
+def load_median(folder: Path, scenarios: dict[str, Scenario], variable: str) -> pd.DataFrame:
+    """
+    Load the median over all runs of a variable
+
+    Parameters
+    ----------
+    folder
+        Folder with the results of `run`
+
+    scenarios
+        Scenarios to load, by CMIP scenario name
+
+    variable
+        Variable
+
+    Returns
+    -------
+    :
+        Median, with years as columns.
+        The index is as in the results (without `run_id`), plus `cmip_scenario_name`.
+    """
+    reader = get_db(folder).create_reader()
+    climate_model = get_only(reader.metadata.get_level_values("climate_model"), "climate model")
 
     runs = pix.concat(
         [

@@ -30,8 +30,8 @@ from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emission
 from cmip7_scenariomip_ghg_generation.latitudinal_gradient import (
     GASES_SCALED_WITH_FOSSIL_EMISSIONS,
     GASES_WITH_CONSTANT_GRADIENT,
-    fit_regression,
 )
+from cmip7_scenariomip_ghg_generation.regression import fit_line
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR, convert_year_month_to_time
 
 
@@ -538,20 +538,52 @@ def plot_gradient_regression(interim: Interim) -> None:
         Intermediate data
     """
     data = interim.load_table("latitudinal-gradient-regression")
-    slope, intercept = fit_regression(data)
     unit = _units(_load_gradient_emissions(interim))
+    _plot_regression(data, f"{interim.gas}, regression for latitudinal gradient", "emissions", unit)
+
+
+def _plot_regression(data: pd.DataFrame, title: str, x_name: str, x_unit: str) -> None:
+    """Plot a regression of the strength of a pattern, with the x values in the first column and years as index"""
+    slope, intercept = fit_line(data)
+    x = data.iloc[:, 0]
 
     fig, ax = plt.subplots()
-    points = ax.scatter(data["emissions"], data["strength"], c=data.index, cmap="viridis", label="historical")
-    ax.plot(data["emissions"], slope * data["emissions"] + intercept, color="tab:orange", label="regression")
+    points = ax.scatter(x, data["strength"], c=data.index, cmap="viridis", label="historical")
+    ends = np.array([x.min(), x.max()])
+    ax.plot(ends, slope * ends + intercept, color="tab:orange", label="regression")
     fig.colorbar(points, label="year")
-    ax.set_xlabel(f"emissions ({unit})")
-    ax.set_ylabel("strength of pattern 0 (dimensionless)")
-    ax.set_title(f"{interim.gas}, regression, {data.index.min()}-{data.index.max()}")
+    ax.set_xlabel(f"{x_name} ({x_unit})")
+    ax.set_ylabel("strength of pattern (dimensionless)")
+    ax.set_title(f"{title}, {data.index.min()}-{data.index.max()}")
     ax.legend(fontsize="small")
     ax.grid()
     plt.show()
-    print(f"slope: {slope:.4g} per {unit}, intercept: {intercept:.4g}")
+    r_squared = np.corrcoef(x, data["strength"])[0, 1] ** 2
+    print(f"slope: {slope:.4g} per {x_unit}, intercept: {intercept:.4g}, R²: {r_squared:.2f}")
+
+
+def plot_npp(interim: Interim) -> None:
+    """
+    Plot the net primary production (NPP) the seasonality is scaled with, and the regression used for this
+
+    Parameters
+    ----------
+    interim
+        Intermediate data
+    """
+    npp = interim.load_table("magicc-npp")
+    last_historical_year = _last_historical_year(interim)
+    for x_lim in ((1980, 2100), (1980, 2500)):
+        _plot_annual(
+            {"": npp},
+            f"{interim.gas}, MAGICC's net primary production (median)",
+            x_lim=x_lim,
+            marked_years=(last_historical_year,),
+        )
+
+    _plot_regression(
+        interim.load_table("seasonality-regression"), f"{interim.gas}, regression for seasonality", "NPP", _units(npp)
+    )
 
 
 def plot_gradient_patterns(interim: Interim) -> None:
@@ -618,7 +650,7 @@ def plot_regression_start(interim: Interim) -> None:
 
     # Years before the one in which the strength first changes
     is_extra = data.index < first_change
-    used, corrected = fit_regression(data), fit_regression(data.loc[first_change:])
+    used, corrected = fit_line(data), fit_line(data.loc[first_change:])
     x = np.array([data["emissions"].min(), data["emissions"].max()])
 
     fig, ax = plt.subplots()

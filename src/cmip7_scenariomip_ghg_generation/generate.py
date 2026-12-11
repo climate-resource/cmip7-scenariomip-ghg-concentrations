@@ -211,14 +211,20 @@ def generate_harmonised_magicc_gas(gas: str, config: Config, cvs: Input4MIPsCVs)
         _save(one_box.project(emissions, historical, gas), interim / "one-box-annual-mean.feather")
 
     logger.info("%s: annual means (harmonised MAGICC)", gas)
-    # Checked when loading the configuration
-    assert isinstance(config.inputs.magicc_output, LocalInput)  # noqa: S101
-    magicc_median = magicc.load_median_concentrations(config.inputs.magicc_output.path, config.scenarios, gas)
+    magicc_median = magicc.load_median_concentrations(_magicc_folder(config), config.scenarios, gas)
     _save(magicc_median, interim / "magicc-median.feather")
     annual_mean = harmonised_magicc.harmonise(magicc_median, historical, gas)
     _save(annual_mean, interim / "annual-mean.feather")
 
     _grid_and_write_scenarios(annual_mean, historical, emissions, gas, harmonised_magicc, config, cvs)
+
+
+def _magicc_folder(config: Config) -> Path:
+    """Get the folder with MAGICC's results"""
+    # Checked when loading the configuration
+    assert isinstance(config.inputs.magicc_output, LocalInput)  # noqa: S101
+
+    return config.inputs.magicc_output.path
 
 
 def _load_scenario_emissions(gas: str, config: Config) -> pd.DataFrame:
@@ -353,7 +359,19 @@ def _grid_and_write(
     historical_interim = inputs.get_extracted_archive(config.inputs.historical_interim, config.run.downloads)
 
     logger.info("%s: seasonality", gas)
-    seasonal = seasonality.scale_with_annual_mean(projection.annual_mean, historical_interim, gas)
+    first_year = int(projection.annual_mean.columns.min())
+    if gas in seasonality.GASES_SCALED_WITH_NPP:
+        npp = magicc.load_median(_magicc_folder(config), config.scenarios, magicc.NPP_VARIABLE)
+        # Use the CMIP scenario names, as everywhere else
+        npp = npp.reset_index("scenario", drop=True).rename_axis(index={"cmip_scenario_name": "scenario"})
+        _save(npp, interim / "magicc-npp.feather")
+        seasonal, regression = seasonality.scale_with_npp(
+            npp, historical_interim, config.scenario_emissions.harmonisation_year, first_year, gas
+        )
+        _save(regression, interim / "seasonality-regression.feather")
+    else:
+        seasonal = seasonality.scale_with_annual_mean(projection.annual_mean, historical_interim, gas)
+
     _save(seasonal, interim / "seasonality.nc")
 
     logger.info("%s: latitudinal gradient", gas)
@@ -371,9 +389,7 @@ def _grid_and_write(
     if gradient_history.regression is not None:
         _save(gradient_history.regression, interim / "latitudinal-gradient-regression.feather")
 
-    gradient = latitudinal_gradient.scale_with_emissions(
-        projection.emissions, gradient_history, int(projection.annual_mean.columns.min()), gas
-    )
+    gradient = latitudinal_gradient.scale_with_emissions(projection.emissions, gradient_history, first_year, gas)
     _save(gradient, interim / "latitudinal-gradient.nc")
 
     projection_scenarios = list(projection.monthly_mean["scenario"].values)

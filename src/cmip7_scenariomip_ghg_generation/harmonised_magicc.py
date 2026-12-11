@@ -28,7 +28,7 @@ from cmip7_scenariomip_ghg_generation.references import (
 )
 from cmip7_scenariomip_ghg_generation.units import Q, get_only
 
-GASES = ("hfc134a", "hfc152a", "hfc23", "hfc245fa", "hfc32", "hfc365mfc", "n2o", "ch4")
+GASES = ("hfc134a", "hfc152a", "hfc23", "hfc245fa", "hfc32", "hfc365mfc", "n2o", "ch4", "co2")
 """Gases that use harmonised MAGICC projections and have been ported"""
 
 INPUT = "magicc_output"
@@ -53,7 +53,7 @@ REFERENCES_EXTENSIONS = (SANDSTAD_ET_AL_2026,)
 CONVERGENCE_LIFETIMES = 3
 """Number of lifetimes after the last historical year in which the projection converges back to MAGICC's"""
 
-CONVERGENCE_TIMES = {"n2o": Q(75, "yr"), "ch4": Q(60, "yr")}
+CONVERGENCE_TIMES = {"n2o": Q(75, "yr"), "ch4": Q(60, "yr"), "co2": Q(15, "yr")}
 """Convergence times of the gases that don't use `CONVERGENCE_LIFETIMES`"""
 
 

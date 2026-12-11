@@ -19,6 +19,7 @@ from cmip7_scenariomip_ghg_generation.mean_preserving_interpolation.lai_kaplan i
     get_wall_control_points_y_cubic,
 )
 from cmip7_scenariomip_ghg_generation.monthly import interpolate_to_monthly
+from cmip7_scenariomip_ghg_generation.regression import fit_line
 from cmip7_scenariomip_ghg_generation.units import Q, get_only, load_dataset, to_data_array, ur
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR
 
@@ -29,7 +30,7 @@ Gases without a historical latitudinal gradient pattern, whose gradient is kept 
 Their pattern comes from the published historical files instead (see `constant_history`).
 """
 
-GASES_WITH_TWO_PATTERNS = ("n2o", "ch4")
+GASES_WITH_TWO_PATTERNS = ("n2o", "ch4", "co2")
 """
 Gases whose latitudinal gradient is the sum of two patterns
 
@@ -37,7 +38,7 @@ The first pattern's strength is scaled with emissions, using our own regression 
 the second pattern's strength is kept constant.
 """
 
-GASES_SCALED_WITH_FOSSIL_EMISSIONS = ("ch4",)
+GASES_SCALED_WITH_FOSSIL_EMISSIONS = ("ch4", "co2")
 """Gases whose latitudinal gradient is scaled with fossil emissions, instead of total emissions"""
 
 
@@ -116,7 +117,7 @@ def load_history_with_regression(
     mass_emissions = get_mass_emissions(emissions, gas)
 
     regression = get_regression_data(strength.isel(eof=0), mass_emissions, harmonisation_year)
-    slope, _ = fit_regression(regression)
+    slope, _ = fit_line(regression)
     emissions_unit = get_only(mass_emissions.index.get_level_values("unit"), "unit")
 
     return GradientHistory(
@@ -167,26 +168,6 @@ def get_regression_data(strength: xr.DataArray, mass_emissions: pd.DataFrame, ha
     out.index = out.index.astype(int)
 
     return out
-
-
-def fit_regression(data: pd.DataFrame) -> tuple[float, float]:
-    """
-    Fit a line through the strength of a pattern against emissions
-
-    Parameters
-    ----------
-    data
-        Data from `get_regression_data`
-
-    Returns
-    -------
-    :
-        Slope and intercept
-    """
-    x = data["emissions"].to_numpy()
-    slope, intercept = np.linalg.lstsq(np.vstack([x, np.ones(x.size)]).T, data["strength"].to_numpy(), rcond=None)[0]
-
-    return slope, intercept
 
 
 def _load_pieces(historical_interim: Path, gas: str, n_patterns: int) -> xr.Dataset:
