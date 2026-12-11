@@ -27,7 +27,11 @@ from cmip7_scenariomip_ghg_generation.generate import (
 from cmip7_scenariomip_ghg_generation.gridded import create_all_grids
 from cmip7_scenariomip_ghg_generation.inputs import download_path, find_one, get_extracted_archive
 from cmip7_scenariomip_ghg_generation.inverse_emissions import get_mass_emissions
-from cmip7_scenariomip_ghg_generation.latitudinal_gradient import GASES_WITH_CONSTANT_GRADIENT, fit_regression
+from cmip7_scenariomip_ghg_generation.latitudinal_gradient import (
+    GASES_SCALED_WITH_FOSSIL_EMISSIONS,
+    GASES_WITH_CONSTANT_GRADIENT,
+    fit_regression,
+)
 from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR, convert_year_month_to_time
 
 
@@ -119,8 +123,12 @@ def print_input_data(interim: Interim) -> None:
             if gas in one_box.GASES_FOR_COMPARISON_WITH_MAGICC
             else "latitudinal gradient"
         )
-        print(f"emissions ({uses}): {one_box.INPUT_DESCRIPTION}")
-        _print_location(config.inputs.scenario_emissions, downloads, gas)
+        if gas in GASES_SCALED_WITH_FOSSIL_EMISSIONS:
+            print(f"fossil emissions ({uses}): emission scenarios split into fossil and biosphere")
+            _print_location(config.inputs.fossil_emissions, downloads, gas)
+        else:
+            print(f"emissions ({uses}): {one_box.INPUT_DESCRIPTION}")
+            _print_location(config.inputs.scenario_emissions, downloads, gas)
 
     print("historical projection: ", end="")
     if gas in wmo_2022.GASES_WITHOUT_HISTORY:
@@ -513,6 +521,13 @@ def plot_inverse_emissions(interim: Interim) -> None:
     plt.show()
 
 
+def _load_gradient_emissions(interim: Interim) -> pd.DataFrame:
+    """Load the emissions the latitudinal gradient is scaled with, for gases with two patterns"""
+    name = "fossil-emissions" if interim.gas in GASES_SCALED_WITH_FOSSIL_EMISSIONS else "scenario-emissions"
+
+    return get_mass_emissions(interim.load_table(name), interim.gas)
+
+
 def plot_gradient_regression(interim: Interim) -> None:
     """
     Plot the regression of the latitudinal gradient's strength (first pattern) against historical emissions
@@ -524,7 +539,7 @@ def plot_gradient_regression(interim: Interim) -> None:
     """
     data = interim.load_table("latitudinal-gradient-regression")
     slope, intercept = fit_regression(data)
-    unit = _units(get_mass_emissions(interim.load_table("scenario-emissions"), interim.gas))
+    unit = _units(_load_gradient_emissions(interim))
 
     fig, ax = plt.subplots()
     points = ax.scatter(data["emissions"], data["strength"], c=data.index, cmap="viridis", label="historical")
@@ -583,9 +598,8 @@ def plot_regression_start(interim: Interim) -> None:
         Intermediate data
     """
     data = interim.load_table("latitudinal-gradient-regression")
-    emissions = get_mass_emissions(interim.load_table("scenario-emissions"), interim.gas).droplevel(
-        ["unit", "variable"]
-    )
+    emissions_with_unit = _load_gradient_emissions(interim)
+    emissions = emissions_with_unit.droplevel(["unit", "variable"])
     pattern = interim.load_dataset("latitudinal-gradient")["eofs"].sel(eof=0)
     last_historical_year = _last_historical_year(interim)
     strength = _load_historical_strengths(interim).sel(eof=0).to_series()
@@ -615,7 +629,7 @@ def plot_regression_start(interim: Interim) -> None:
     for start, (slope, intercept), colour in ((used_start, used, "tab:orange"), (first_change, corrected, "tab:blue")):
         ax.plot(x, slope * x + intercept, color=colour, label=f"starting in {start}, slope {slope:.3g}")
 
-    ax.set_xlabel(f"emissions ({_units(interim.load_table('scenario-emissions'))})")
+    ax.set_xlabel(f"emissions ({_units(emissions_with_unit)})")
     ax.set_ylabel("strength of pattern 0 (dimensionless)")
     ax.set_title(f"{interim.gas}, regression with and without the extra years")
     ax.legend(fontsize="small")

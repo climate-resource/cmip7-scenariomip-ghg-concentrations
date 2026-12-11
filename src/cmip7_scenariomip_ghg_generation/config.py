@@ -122,6 +122,9 @@ class InputsConfig:
     scenario_emissions: LocalInput | Download
     """CSV file with the emission scenarios and historical emissions, from the emissions team"""
 
+    fossil_emissions: LocalInput | Download
+    """CSV file with the scenarios' and historical emissions, split into fossil and biosphere"""
+
     magicc_output: LocalInput | Download
     """Folder with the results of `pixi run run-magicc` (local only)"""
 

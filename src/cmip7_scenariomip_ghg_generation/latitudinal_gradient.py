@@ -29,13 +29,16 @@ Gases without a historical latitudinal gradient pattern, whose gradient is kept 
 Their pattern comes from the published historical files instead (see `constant_history`).
 """
 
-GASES_WITH_TWO_PATTERNS = ("n2o",)
+GASES_WITH_TWO_PATTERNS = ("n2o", "ch4")
 """
 Gases whose latitudinal gradient is the sum of two patterns
 
 The first pattern's strength is scaled with emissions, using our own regression (see `load_history_with_regression`),
 the second pattern's strength is kept constant.
 """
+
+GASES_SCALED_WITH_FOSSIL_EMISSIONS = ("ch4",)
+"""Gases whose latitudinal gradient is scaled with fossil emissions, instead of total emissions"""
 
 
 @dataclass(frozen=True)
@@ -157,9 +160,13 @@ def get_regression_data(strength: xr.DataArray, mass_emissions: pd.DataFrame, ha
     start_year = np.flatnonzero(strength.diff("year") != 0.0)[0]
     historical_strength = pd.Series(strength.data.m, index=strength["year"].values).loc[start_year:]
 
-    return pd.DataFrame(
+    out = pd.DataFrame(
         {"emissions": historical_emissions.loc[historical_emissions > 0.0], "strength": historical_strength}
     ).dropna()
+    # Years are floats in some of the historical files
+    out.index = out.index.astype(int)
+
+    return out
 
 
 def fit_regression(data: pd.DataFrame) -> tuple[float, float]:

@@ -111,3 +111,21 @@ Two details of the original code look unintended. The port keeps them so that re
 - **The second pattern's strength is not constant in 2023.** The historical concentrations end in 2022,
   but the strengths go up to 2023. The second pattern's strength has its historical value in 2023 (-0.196)
   and goes back to the value of 2022 (-0.123) from 2024 on.
+
+## ch4: convergence time, and two latitudinal gradient patterns scaled with fossil emissions
+
+ch4 works like n2o (see above), with these differences:
+
+- **Convergence time:** 60 years. The original code has no 3-lifetimes default for ch4 (no lifetime is set),
+  and gives no reason for the choice (lifetime of methane is 12 years (simplifying a huge headache of a science question),
+   so in this case we set a longer time).
+- **Emissions for the latitudinal gradient:** the strength of the first pattern is scaled with fossil ch4 emissions,
+  instead of total emissions. They come from a separate file, the input `fossil_emissions` in the configuration.
+  In the port, the list is `GASES_SCALED_WITH_FOSSIL_EMISSIONS` in `latitudinal_gradient.py`.
+  MAGICC still uses total emissions (so fossil emissions plus wetlands, rice, livestock, etc). I assume it's to split natural and anthropogenice? And other gasses don't really have non-anthropogenic sources that change? 
+
+Of the two potential bugs described for n2o:
+
+- **The regression start** has no effect. The strength first changes in 288, long before the emissions start (1750).
+- **The second pattern's strength in 2023** has a larger effect than for n2o: it is 4.35 in 2022, 6.41 in 2023,
+  and 4.35 again from 2024 on. This changes the gradient by up to 1.7 ppb, near the North Pole in July 2023.

@@ -199,7 +199,11 @@ def generate_harmonised_magicc_gas(gas: str, config: Config, cvs: Input4MIPsCVs)
         Controlled vocabularies (CVs)
     """
     interim = interim_dir(config.bundle, gas)
-    emissions = _load_scenario_emissions(gas, config)
+    if gas in latitudinal_gradient.GASES_SCALED_WITH_FOSSIL_EMISSIONS:
+        emissions = _load_fossil_emissions(gas, config)
+    else:
+        emissions = _load_scenario_emissions(gas, config)
+
     historical = _load_historical(gas, config)
 
     if gas in one_box.GASES_FOR_COMPARISON_WITH_MAGICC:
@@ -229,6 +233,16 @@ def _load_scenario_emissions(gas: str, config: Config) -> pd.DataFrame:
     return emissions
 
 
+def _load_fossil_emissions(gas: str, config: Config) -> pd.DataFrame:
+    """Load a gas' fossil emissions in the scenarios"""
+    logger.info("%s: fossil emissions", gas)
+    emissions = scenario_emissions.read_fossil_gas(
+        inputs.get_file(config.inputs.fossil_emissions, config.run.downloads), config.scenarios, gas
+    )
+    _save(emissions, interim_dir(config.bundle, gas) / "fossil-emissions.feather")
+    return emissions
+
+
 def _grid_and_write_scenarios(  # noqa: PLR0913
     annual_mean: pd.DataFrame,
     historical: xr.DataArray,
@@ -241,7 +255,7 @@ def _grid_and_write_scenarios(  # noqa: PLR0913
     """
     Create gridded concentrations from a projection per scenario, and write the ESGF-ready files
 
-    The latitudinal gradient is scaled with the scenario emissions.
+    The latitudinal gradient is scaled with the emissions.
     The references are those of the group of gases, after the scenario's own.
     """
     projection = _Projection(
