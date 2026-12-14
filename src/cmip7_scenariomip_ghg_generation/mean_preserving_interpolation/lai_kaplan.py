@@ -15,6 +15,7 @@ import attrs.validators
 import numpy as np
 import pint
 import pint.testing
+import scipy.linalg
 from attrs import define, field
 from numpy.polynomial import Polynomial
 
@@ -1112,11 +1113,10 @@ class LaiKaplanInterpolator:
 
         # A-matrix
         # (Not indexed in the paper, hence not done with Lai Kaplan indexing)
-        A_mat = np.zeros((n_lai_kaplan, n_lai_kaplan))
-        rows, cols = np.diag_indices_from(A_mat)
-        A_mat[rows[1:], cols[:-1]] = a[1]
-        A_mat[rows, cols] = a[2]
-        A_mat[rows[:-1], cols[1:]] = a[3]
+        A_mat_banded = np.zeros((3, n_lai_kaplan))
+        A_mat_banded[0, 1:] = a[3]
+        A_mat_banded[1, :] = a[2]
+        A_mat_banded[2, :-1] = a[1]
 
         # Area under the curve in each interval
         A_d = x_step * target
@@ -1156,8 +1156,14 @@ class LaiKaplanInterpolator:
             - a[3] * external_control_points_y_d[-1]
         )
 
-        control_points_interval_y_d = cast(pint.UnitRegistry.Quantity, np.linalg.solve(A_mat, b.data))
+        control_points_interval_y_d = cast(
+            pint.UnitRegistry.Quantity,
+            scipy.linalg.solve_banded((1, 1), A_mat_banded, b.data.m) * b.data.u,
+        )
         # # Not needed, but helpful double check if debugging
+        # A_mat = (
+        #     np.diag(A_mat_banded[1]) + np.diag(A_mat_banded[0, 1:], 1) + np.diag(A_mat_banded[2, :-1], -1)
+        # )
         # pint.testing.assert_allclose(
         #     np.dot(A_mat, control_points_interval_y_d.m), b.data.m, atol=self.atol, rtol=self.rtol
         # )
@@ -1225,38 +1231,78 @@ class LaiKaplanInterpolator:
             control_points_y[3 / 2 : n_lai_kaplan + 1 + 1] - control_points_y[1 / 2 : n_lai_kaplan + 1]  # type: ignore # mypy confused by hacky slicing
         ) / (2 * delta)
 
-        # TODO: Can't see how to calculate the result with vectors,
-        # maybe someone else can.
-        y_out_m = np.nan * np.zeros(x_bounds_out.size - 1)
-        iterh = range(y_out_m.size)
+        # The calculation is done on plain numbers, so everything has to be in the same units
+        if not (x_bounds_out.u == control_points_x.data.u == delta.u):
+            msg = (
+                "x_bounds_out, control_points_x and delta must have the same units. "
+                f"{x_bounds_out.u=} {control_points_x.data.u=} {delta.u=}"
+            )
+            raise ValueError(msg)
+
+        x_bounds_out_m = x_bounds_out.m
+        delta_m = delta.m
+        n_out = x_bounds_out_m.size - 1
+
+        # Find the Lai-Kaplan window that each output interval is in, and that window's parameters
+        # (x_i, s_i, s_i_plus_half, m_i, m_i_plus_half).
+        # This walks through the output intervals exactly like a loop over `LaiKaplanF` objects would,
+        # but with plain floats, so it is fast. The integrals are then calculated with arrays.
+        window_parameters = np.full((5, n_out), np.nan)
+        iterh = enumerate(x_bounds_out_m[:-1].tolist())
         if self.progress_bar:
             # # TODO: switch to optional pattern
             # tqdman = get_optional_dependency("tqdm.auto")
             import tqdm.auto as tqdman
 
-            iterh = tqdman.tqdm(iterh, desc="Calculating output values")
+            iterh = tqdman.tqdm(iterh, total=n_out, desc="Calculating output values")
 
         lai_kaplan_interval_idx = 1 / 2
-        x_i = control_points_x[lai_kaplan_interval_idx] - 10 * delta
-        for out_index in iterh:
-            if x_bounds_out[out_index] >= x_i + delta:
+        x_i = control_points_x[lai_kaplan_interval_idx].m - (10 * delta).m
+        current_window_parameters: tuple[float, ...] = ()
+        for out_index, x_lower in iterh:
+            if x_lower >= x_i + delta_m:
                 lai_kaplan_interval_idx += 1 / 2
 
-                x_i = control_points_x[lai_kaplan_interval_idx]
-                lai_kaplan_f = LaiKaplanF(
-                    x_i=x_i,
-                    delta=delta,
-                    s_i=control_points_y[lai_kaplan_interval_idx],
-                    s_i_plus_half=control_points_y[lai_kaplan_interval_idx + 1 / 2],
-                    m_i=gradients_at_control_points[lai_kaplan_interval_idx],
-                    m_i_plus_half=gradients_at_control_points[lai_kaplan_interval_idx + 1 / 2],
+                x_i = control_points_x[lai_kaplan_interval_idx].m
+                current_window_parameters = (
+                    x_i,
+                    control_points_y[lai_kaplan_interval_idx].m,
+                    control_points_y[lai_kaplan_interval_idx + 1 / 2].m,
+                    gradients_at_control_points[lai_kaplan_interval_idx].m,
+                    gradients_at_control_points[lai_kaplan_interval_idx + 1 / 2].m,
                 )
 
-            integral_m = lai_kaplan_f.calculate_integral_definite_unitless(
-                x_bounds_out[out_index].m, x_bounds_out[out_index + 1].m
+            window_parameters[:, out_index] = current_window_parameters
+
+        x_i_m, s_i_m, s_i_plus_half_m, m_i_m, m_i_plus_half_m = window_parameters
+        x_lower_m = x_bounds_out_m[:-1]
+        x_upper_m = x_bounds_out_m[1:]
+        if (x_lower_m >= x_upper_m).any():
+            msg = f"`x_bounds_out` must be strictly increasing. {x_bounds_out=}"
+            raise ValueError(msg)
+
+        # Same calculation (and order of operations) as `LaiKaplanF.calculate_integral_indefinite_unitless`,
+        # so the results are identical to evaluating each interval on its own
+        def integral_indefinite(x: np.ndarray) -> np.ndarray:
+            if ((x < x_i_m) | (x > x_i_m + delta_m)).any():
+                msg = "`x` is outside the supported domain"
+                raise ValueError(msg)
+
+            u = (x - x_i_m) / delta_m
+
+            return cast(
+                np.ndarray,
+                delta_m
+                * (
+                    s_i_m * HERMITE_QUARTICS[0][0](u)
+                    + delta_m * m_i_m * HERMITE_QUARTICS[1][0](u)
+                    + s_i_plus_half_m * HERMITE_QUARTICS[0][1](u)
+                    + delta_m * m_i_plus_half_m * HERMITE_QUARTICS[1][1](u)
+                ),
             )
-            average_m = integral_m / (x_bounds_out[out_index + 1].m - x_bounds_out[out_index].m)
-            y_out_m[out_index] = average_m
+
+        integral_m = integral_indefinite(x_upper_m) - integral_indefinite(x_lower_m)
+        y_out_m = integral_m / (x_upper_m - x_lower_m)
 
         y_out = cast(pint.UnitRegistry.Quantity, y_out_m * target.u)
 
