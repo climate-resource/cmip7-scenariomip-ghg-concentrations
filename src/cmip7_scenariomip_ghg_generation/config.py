@@ -250,6 +250,48 @@ def load_config(path: Path) -> Config:
     return config
 
 
+def load_magicc_inputs(path: Path) -> tuple[dict[str, Scenario], LocalInput | Download]:
+    """
+    Load what MAGICC's results depend on from a configuration file: the scenarios and the emissions input
+
+    Unlike `load_config`, the rest of the file is not checked,
+    so that configuration files saved by older versions of the code can still be read.
+
+    Parameters
+    ----------
+    path
+        Path to the TOML file
+
+    Returns
+    -------
+    :
+        Scenarios (by CMIP scenario name) and the emissions input
+
+    Raises
+    ------
+    ConfigError
+        The file is not valid TOML, or these two parts of it are not valid
+    """
+    try:
+        raw = tomllib.loads(path.read_text())
+    except tomllib.TOMLDecodeError as exc:
+        msg = f"{path} is not valid TOML: {exc}"
+        raise ConfigError(msg) from exc
+
+    if not isinstance(raw.get("scenarios"), dict) or not raw["scenarios"]:
+        msg = f"{path} [scenarios]: at least one scenario is needed"
+        raise ConfigError(msg)
+
+    if not isinstance(raw.get("inputs"), dict) or "scenario_emissions" not in raw["inputs"]:
+        msg = f"{path}: [inputs.scenario_emissions] is missing"
+        raise ConfigError(msg)
+
+    scenarios = {k: _build(Scenario, v, f"{path} [scenarios] {k}") for k, v in raw["scenarios"].items()}
+    emissions = _build_input(raw["inputs"]["scenario_emissions"], f"{path} [inputs.scenario_emissions]")
+
+    return scenarios, emissions
+
+
 def _check_keys(table: Any, expected: set[str], where: str) -> None:
     """Check that a table has exactly the expected keys"""
     if not isinstance(table, dict):

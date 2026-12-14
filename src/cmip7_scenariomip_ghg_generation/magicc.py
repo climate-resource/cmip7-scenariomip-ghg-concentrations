@@ -22,7 +22,15 @@ from gcages.renaming import SupportedNamingConventions, convert_variable_name
 from gcages.scm_running import convert_openscm_runner_output_names_to_magicc_output_names, run_scms
 
 from cmip7_scenariomip_ghg_generation import inputs, scenario_emissions
-from cmip7_scenariomip_ghg_generation.config import Scenario, load_config
+from cmip7_scenariomip_ghg_generation.config import (
+    Config,
+    ConfigError,
+    Download,
+    LocalInput,
+    Scenario,
+    load_config,
+    load_magicc_inputs,
+)
 from cmip7_scenariomip_ghg_generation.units import get_only
 
 logger = logging.getLogger(__name__)
@@ -176,6 +184,73 @@ def run(config_file: Path) -> Path:
         )
 
     return out
+
+
+def check_matches(folder: Path, config: Config) -> None:
+    """
+    Check that MAGICC's results were made from the same inputs as a configuration uses
+
+    MAGICC must have been run with the configuration's emissions input
+    and on all of its scenarios (it may have been run on more).
+    The emissions input is compared by its `path` or `url`, not by the file's contents.
+
+    Parameters
+    ----------
+    folder
+        Folder with the results of `run`
+
+    config
+        Configuration
+
+    Raises
+    ------
+    ConfigError
+        The results don't match the configuration, or the folder isn't the output of `run`
+    """
+    saved = folder / "config.toml"
+    if not saved.is_file():
+        msg = (
+            f"[inputs.magicc_output]: {folder} has no config.toml, so it is not the output of `pixi run run-magicc`"
+            f"{'' if folder.exists() else ' (the folder does not exist)'}"
+        )
+        raise ConfigError(msg)
+
+    magicc_scenarios, magicc_emissions = load_magicc_inputs(saved)
+
+    problems = []
+    run_on = {(s.model, s.scenario) for s in magicc_scenarios.values()}
+    if missing := [
+        f"{k} ({s.model}, {s.scenario})" for k, s in config.scenarios.items() if (s.model, s.scenario) not in run_on
+    ]:
+        problems.append(f"scenarios that MAGICC was not run on: {', '.join(missing)}")
+
+    if not _same_input(config.inputs.scenario_emissions, magicc_emissions):
+        problems.append(
+            f"emissions input: this configuration uses {_describe(config.inputs.scenario_emissions)}, "
+            f"MAGICC was run with {_describe(magicc_emissions)}"
+        )
+
+    if problems:
+        msg = (
+            f"[inputs.magicc_output]: the MAGICC results in {folder} don't match this configuration\n- "
+            + "\n- ".join(problems)
+            + "\nRun `pixi run run-magicc` with this configuration, "
+            + "or point [inputs.magicc_output] to matching results."
+        )
+        raise ConfigError(msg)
+
+
+def _same_input(a: LocalInput | Download, b: LocalInput | Download) -> bool:
+    """Check whether two inputs point to the same path or URL"""
+    if isinstance(a, LocalInput) and isinstance(b, LocalInput):
+        return a.path.resolve() == b.path.resolve()
+
+    return a == b
+
+
+def _describe(source: LocalInput | Download) -> str:
+    """Describe an input for messages"""
+    return f"path {source.path}" if isinstance(source, LocalInput) else f"url {source.url}"
 
 
 def get_db(folder: Path) -> pandas_openscm.db.OpenSCMDB:

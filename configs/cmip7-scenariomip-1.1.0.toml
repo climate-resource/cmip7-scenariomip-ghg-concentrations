@@ -112,6 +112,7 @@ path = "data/raw/input-scenarios/202603251220_202512071232_202511040855_20251104
 path = "data/raw/input-scenarios/202603251220_202512071232_202511040855_202511040855_harmonised-emissions-fossil-biosphere-aggregation.csv"
 
 # MAGICC output, from running `pixi run run-magicc`
+# (`generate` checks it was made with the same [inputs.scenario_emissions] and on all [scenarios])
 [inputs.magicc_output]
 path = "output-bundles/magicc-cmip7-scenariomip-1.1.0"
 

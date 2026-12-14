@@ -78,7 +78,8 @@ def generate(config_file: Path) -> Path:
     Raises
     ------
     ConfigError
-        The configuration is not valid
+        The configuration is not valid,
+        or a gas needs MAGICC's results and they don't match the configuration
 
     FileExistsError
         The run's output folder already exists
@@ -103,6 +104,9 @@ def generate(config_file: Path) -> Path:
     if config.bundle.exists():
         msg = f"{config.bundle} already exists. Use another run id or delete that folder."
         raise FileExistsError(msg)
+
+    if any(gas in harmonised_magicc.GASES for gas in config.run.gases):
+        magicc.check_matches(_magicc_folder(config), config)
 
     cvs = esgf_files.load_cvs(config.esgf.input4mips_cvs_source)
     esgf_files.check_source_ids_registered(config.scenarios, config.esgf, cvs)

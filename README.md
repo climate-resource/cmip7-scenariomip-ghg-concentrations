@@ -32,6 +32,8 @@ MAGICC now is run as a secondary step. If you need to generate gasses that use M
 pixi run run-magicc configs/<your-file>.toml
 ```
 and then the generate step with the same config file. 
+Before doing anything, `generate` checks that the MAGICC results in `[inputs.magicc_output]` were made with
+the same emissions input (same `path` or `url`) and on all of its `[scenarios]`, and stops with an error if not.
 
 [TODO: make running magicc an automatic step if the magicc output folder is empty (and magicc is needed)]
 
