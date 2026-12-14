@@ -252,7 +252,7 @@ def generate_equivalent_species(species: str, config: Config, cvs: Input4MIPsCVs
     """
     interim = interim_dir(config.bundle, species)
     components = EQUIVALENT_SPECIES_COMPONENTS[species]
-    out_dir = _esgf_ready_dir(config)
+    out_dir = esgf_ready_dir(config)
 
     zonal_monthly = {}
     contributions = {}
@@ -273,7 +273,7 @@ def generate_equivalent_species(species: str, config: Config, cvs: Input4MIPsCVs
     for scenario in config.scenarios:
         logger.info("%s: writing files for %s", species, scenario)
         # Like the original workflow, use the reference gas' references, without those that only apply to extensions
-        references, _ = _get_references(equivalent_species.get_reference_gas(species), scenario, config)
+        references, _ = get_references(equivalent_species.get_reference_gas(species), scenario, config)
         esgf_files.write(
             gridded.create_all_grids(zonal_monthly[scenario]),
             gas=species,
@@ -287,7 +287,7 @@ def generate_equivalent_species(species: str, config: Config, cvs: Input4MIPsCVs
         )
 
 
-def _esgf_ready_dir(config: Config) -> Path:
+def esgf_ready_dir(config: Config) -> Path:
     """Get the folder for the ESGF-ready files"""
     return config.bundle / "data" / "processed" / "esgf-ready"
 
@@ -394,12 +394,30 @@ def _create_monthly_mean(with_history: pd.DataFrame, gas: str, config: Config) -
     return monthly_mean
 
 
-_References = tuple[tuple[ReferenceInfo, ...], tuple[ReferenceInfo, ...]]
+References = tuple[tuple[ReferenceInfo, ...], tuple[ReferenceInfo, ...]]
 """References for a scenario, and for its extension"""
 
 
-def _get_references(gas: str, scenario: str, config: Config) -> _References:
-    """Get the references for a gas and scenario"""
+def get_references(gas: str, scenario: str, config: Config) -> References:
+    """
+    Get the references for a gas and scenario
+
+    Parameters
+    ----------
+    gas
+        Gas (not an equivalent species: they use their reference gas' references)
+
+    scenario
+        CMIP scenario name
+
+    config
+        Configuration
+
+    Returns
+    -------
+    :
+        References for the scenario, and for its extension
+    """
     if gas in wmo_2022.GASES:
         return wmo_2022.REFERENCES, wmo_2022.REFERENCES
 
@@ -479,7 +497,7 @@ def _grid_and_write(projection: _Projection, gas: str, config: Config, cvs: Inpu
     for scenario in config.scenarios:
         projection_scenario = scenario if scenario in zonal_monthly else get_only(projection_scenarios, "projection")
         logger.info("%s: writing files for %s", gas, scenario)
-        references, references_extension = _get_references(gas, scenario, config)
+        references, references_extension = get_references(gas, scenario, config)
         esgf_files.write(
             gridded.create_all_grids(zonal_monthly[projection_scenario]),
             gas=gas,
@@ -488,7 +506,7 @@ def _grid_and_write(projection: _Projection, gas: str, config: Config, cvs: Inpu
             references_extension=references_extension,
             esgf=config.esgf,
             cvs=cvs,
-            out_dir=_esgf_ready_dir(config),
+            out_dir=esgf_ready_dir(config),
         )
 
 

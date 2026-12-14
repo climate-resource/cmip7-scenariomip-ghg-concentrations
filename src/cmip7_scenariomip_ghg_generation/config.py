@@ -93,6 +93,27 @@ class MagiccConfig:
     """Folder in which to save the results"""
 
 
+ZENODO_DOMAINS = ("production", "sandbox")
+"""Zenodo sites we can publish to (sandbox: Zenodo's test site, https://sandbox.zenodo.org)"""
+
+
+@dataclass(frozen=True)
+class PublishingConfig:
+    """Settings for publishing a run on Zenodo (`pixi run reserve-doi`, `bundle`, `upload-to-zenodo`)"""
+
+    zenodo_domain: str
+    """Zenodo site to use, one of `ZENODO_DOMAINS`"""
+
+    zenodo_any_deposition_id: str
+    """Any record ID in the series of Zenodo versions we upload to (each release is a new version)"""
+
+    zenodo_metadata: Path
+    """Zenodo metadata (`zenodo.json`). The version and the related identifiers are filled in when bundling"""
+
+    bundle_root: Path
+    """Folder in which the Zenodo-ready bundle of the run is created"""
+
+
 @dataclass(frozen=True)
 class LocalInput:
     """Input that is already on disk"""
@@ -163,10 +184,27 @@ class Config:
     inputs: InputsConfig
     """Input data"""
 
+    publishing: PublishingConfig | None
+    """
+    Settings for publishing on Zenodo
+
+    `None` only for configuration files without a [publishing] table,
+    i.e. those saved in the output folders of runs made before publishing was added.
+    """
+
     @property
     def bundle(self) -> Path:
         """Output folder of the run"""
         return self.run.output_root / self.run.id
+
+    @property
+    def zenodo_bundle(self) -> Path:
+        """Zenodo-ready bundle of the run"""
+        if self.publishing is None:
+            msg = "[publishing] is missing"
+            raise ConfigError(msg)
+
+        return self.publishing.bundle_root / self.run.id
 
 
 def interim_dir(bundle: Path, gas: str) -> Path:
@@ -214,7 +252,8 @@ def load_config(path: Path) -> Config:
         msg = f"{path} is not valid TOML: {exc}"
         raise ConfigError(msg) from exc
 
-    _check_keys(raw, {f.name for f in fields(Config)}, "top level")
+    # [publishing] may be missing in configuration files saved by runs made before it was added
+    _check_keys(raw, {f.name for f in fields(Config)}, "top level", optional={"publishing"})
     _check_keys(raw["inputs"], {f.name for f in fields(InputsConfig)}, "[inputs]")
 
     if not isinstance(raw["scenarios"], dict) or not raw["scenarios"]:
@@ -228,7 +267,12 @@ def load_config(path: Path) -> Config:
         scenario_emissions=_build(ScenarioEmissionsConfig, raw["scenario_emissions"], "[scenario_emissions]"),
         magicc=_build(MagiccConfig, raw["magicc"], "[magicc]"),
         inputs=InputsConfig(**{k: _build_input(v, f"[inputs.{k}]") for k, v in raw["inputs"].items()}),
+        publishing=_build(PublishingConfig, raw["publishing"], "[publishing]") if "publishing" in raw else None,
     )
+    if config.publishing is not None and config.publishing.zenodo_domain not in ZENODO_DOMAINS:
+        msg = f"[publishing] zenodo_domain: must be one of {', '.join(ZENODO_DOMAINS)}"
+        raise ConfigError(msg)
+
     for name in (
         "historical_concentrations",
         "historical_concentrations_monthly",
@@ -292,14 +336,14 @@ def load_magicc_inputs(path: Path) -> tuple[dict[str, Scenario], LocalInput | Do
     return scenarios, emissions
 
 
-def _check_keys(table: Any, expected: set[str], where: str) -> None:
-    """Check that a table has exactly the expected keys"""
+def _check_keys(table: Any, expected: set[str], where: str, optional: set[str] = frozenset()) -> None:
+    """Check that a table has exactly the expected keys (those in `optional` may be missing)"""
     if not isinstance(table, dict):
         msg = f"{where}: expected a table, got {table!r}"
         raise ConfigError(msg)
 
     problems = []
-    if missing := sorted(expected - set(table)):
+    if missing := sorted(expected - optional - set(table)):
         problems.append(f"missing {', '.join(missing)}")
     if unknown := sorted(set(table) - expected):
         problems.append(f"unknown {', '.join(unknown)}")

@@ -15,7 +15,7 @@ from typing import Annotated
 import pooch
 import typer
 
-from cmip7_scenariomip_ghg_generation import check_emissions, magicc
+from cmip7_scenariomip_ghg_generation import check_emissions, magicc, publishing
 from cmip7_scenariomip_ghg_generation.config import ConfigError
 from cmip7_scenariomip_ghg_generation.generate import generate
 
@@ -34,7 +34,7 @@ def _errors_as_messages() -> Generator[None, None, None]:
     pooch.get_logger().setLevel("WARNING")
     try:
         yield
-    except (ConfigError, FileExistsError, FileNotFoundError) as exc:
+    except (ConfigError, FileExistsError, FileNotFoundError, publishing.PublishingError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
@@ -89,6 +89,87 @@ def check_emissions_command(config: ConfigFile) -> None:
         raise typer.Exit(code=1)
 
     typer.echo(f"All ok ({result['gas'].nunique()} gases, {result['scenario'].nunique()} scenarios)")
+
+
+@app.command(name="reserve-doi")
+def reserve_doi_command(config: ConfigFile) -> None:
+    """
+    Reserve the DOI of the next Zenodo version, to put in [esgf] doi before generating
+
+    Creates the draft of the next version on Zenodo ([publishing]) if there is none. Nothing is published.
+    Needs your Zenodo token in the environment variable ZENODO_TOKEN.
+    """
+    with _errors_as_messages():
+        doi = publishing.reserve_doi(config)
+
+    typer.echo(f"Reserved DOI: {doi}")
+    typer.echo(f'Put it in {config}: [esgf] doi = "{doi}", then run `pixi run generate`')
+
+
+@app.command(name="check-release")
+def check_release_command(
+    config: ConfigFile,
+    validate: Annotated[bool, typer.Option(help="Also validate the files with input4MIPs-validation (slow)")] = False,
+) -> None:
+    """
+    Check that the generated files are complete and carry the right DOI and version
+
+    Needs a run of `generate` with the same configuration.
+    """
+    with _errors_as_messages():
+        result = publishing.check_release(config, validate=validate)
+
+    typer.echo(f"{result.n_files} files")
+    for note in result.notes:
+        typer.echo(f"Note: {note}")
+
+    if result.problems:
+        typer.echo("Not ready to release:", err=True)
+        for problem in result.problems:
+            typer.echo(f"- {problem}", err=True)
+
+        raise typer.Exit(code=1)
+
+    typer.echo("Ready to release")
+
+
+@app.command(name="bundle")
+def bundle_command(
+    config: ConfigFile,
+    allow_uncommitted: Annotated[
+        bool,
+        typer.Option(help="Bundle even if there are uncommitted changes (not in the bundle). Never for a release."),
+    ] = False,
+) -> None:
+    """
+    Create the Zenodo-ready bundle of a run, in [publishing] bundle_root
+
+    Needs a run of `generate` with the same configuration.
+    """
+    with _errors_as_messages():
+        out = publishing.create_bundle(config, allow_uncommitted=allow_uncommitted)
+
+    typer.echo(f"Done: {out}")
+
+
+@app.command(name="upload-to-zenodo")
+def upload_to_zenodo_command(
+    config: ConfigFile,
+    publish: Annotated[bool, typer.Option(help="Publish the draft after uploading. This can't be undone.")] = False,
+) -> None:
+    """
+    Upload the Zenodo-ready bundle of a run to its draft on Zenodo ([publishing])
+
+    Needs `bundle` first, and your Zenodo token in the environment variable ZENODO_TOKEN.
+    The draft is only published with --publish.
+    """
+    with _errors_as_messages():
+        url = publishing.upload(config, publish=publish)
+
+    typer.echo(f"Published the new record at {url}" if publish else f"You can preview the draft upload at {url}")
+    typer.echo("Next steps:")
+    for step in publishing.NEXT_STEPS_AFTER_UPLOAD:
+        typer.echo(f"- {step}")
 
 
 if __name__ == "__main__":

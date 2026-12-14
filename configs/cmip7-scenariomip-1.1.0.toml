@@ -65,7 +65,18 @@ version = "1.1.0"
 institution_id = "CR"
 files_start_year = 2022
 input4mips_cvs_source = "gh:v6.7.35"    # release tag of github.com/PCMDI/input4MIPs_CVs
-doi = "no-zenodo-token"                 # placeholder until a Zenodo DOI is reserved
+doi = "no-zenodo-token"                 # placeholder until a Zenodo DOI is reserved with `pixi run reserve-doi`
+
+# Publishing on Zenodo, separate steps after `pixi run generate` (see README.md):
+#   pixi run reserve-doi       reserve the DOI of the next version, to put in [esgf] doi, before generating
+#   pixi run check-release     check the generated files are complete and carry the right DOI and version
+#   pixi run bundle            create the Zenodo-ready bundle in <bundle_root>/<run id>
+#   pixi run upload-to-zenodo  upload the bundle to the draft (publishing needs --publish)
+[publishing]
+zenodo_domain = "production"            # or "sandbox" (https://sandbox.zenodo.org) to try things out
+zenodo_any_deposition_id = "18690745"   # any record in the series of Zenodo versions (sandbox has its own IDs)
+zenodo_metadata = "zenodo.json"
+bundle_root = "zenodo-bundles"
 
 # CMIP scenario name = { model and scenario name in the emissions data }
 [scenarios]

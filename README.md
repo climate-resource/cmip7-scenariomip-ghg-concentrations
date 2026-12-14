@@ -2,7 +2,7 @@
 
 Generation of GHG concentration inputs (i.e. forcings) for CMIP7's ScenarioMIP.
 
-This project is actively used to product CMIP7 future forcings. 
+This project is actively used to product CMIP7 future forcings.
 
 This project is in the process of being reformatted.
 
@@ -31,11 +31,40 @@ MAGICC now is run as a secondary step. If you need to generate gasses that use M
 ```
 pixi run run-magicc configs/<your-file>.toml
 ```
-and then the generate step with the same config file. 
+and then the generate step with the same config file.
 Before doing anything, `generate` checks that the MAGICC results in `[inputs.magicc_output]` were made with
 the same emissions input (same `path` or `url`) and on all of its `[scenarios]`, and stops with an error if not.
 
 [TODO: make running magicc an automatic step if the magicc output folder is empty (and magicc is needed)]
+
+### Publishing a release on Zenodo, as per current refactoring
+
+Publishing is a set of separate steps, so that `generate` never needs a Zenodo token.
+The settings are in the `[publishing]` table of the configuration.
+The steps that talk to Zenodo need your Zenodo token in the environment variable `ZENODO_TOKEN`
+(the original scripts also read it from a `.env` file; now, export it yourself, e.g. `set -a; source .env; set +a`).
+To try things out, set `zenodo_domain = "sandbox"` (https://sandbox.zenodo.org, with its own token and record IDs).
+
+1. Reserve the DOI of the new version: `pixi run reserve-doi configs/<your-file>.toml`.
+   This creates the draft of the next version on Zenodo (or uses the existing draft). Nothing is published.
+   Put the DOI in `[esgf] doi`: it is written in every file.
+1. Generate the files (`pixi run generate`, see above).
+1. Check the files: `pixi run check-release configs/<your-file>.toml`.
+   It checks that all gases and scenarios have all their files, without gaps in time,
+   and that all files carry the DOI and version of the configuration (and the DOI is not the placeholder).
+   Add `--validate` to also validate them with input4MIPs-validation (slow).
+1. Upload the ESGF-ready files to NERSC for the publication team (see [Uploading to NERSC](#uploading-to-nersc)).
+1. Commit, then create the Zenodo-ready bundle: `pixi run bundle configs/<your-file>.toml`.
+   It goes in `<[publishing] bundle_root>/<run id>`. The code is bundled from the current commit,
+   so uncommitted changes are an error (`--allow-uncommitted` is only for trying things out).
+   The bundle has the code, MAGICC and its output, the local inputs (downloaded inputs are listed instead),
+   the intermediate data, the ESGF-ready files, `zenodo.json` (with the version and the references filled in)
+   and the README for the Zenodo page.
+1. Upload the bundle to the draft: `pixi run upload-to-zenodo configs/<your-file>.toml`.
+   Check the draft on Zenodo, then update by hand what can't be set from `zenodo.json`
+   (affiliations, as there can only be one per person in `zenodo.json`, and grants).
+1. Publish: `pixi run upload-to-zenodo configs/<your-file>.toml --publish`
+   (this uploads the bundle again, then publishes). This can't be undone.
 
 
 ## Status

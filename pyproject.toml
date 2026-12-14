@@ -61,6 +61,11 @@ generate = "python -m cmip7_scenariomip_ghg_generation.cli generate"
 run-magicc = "python -m cmip7_scenariomip_ghg_generation.cli run-magicc"
 # e.g. `pixi run check-emissions configs/cmip7-scenariomip-1.1.0.toml` (after `pixi run generate` with it)
 check-emissions = "python -m cmip7_scenariomip_ghg_generation.cli check-emissions"
+# Publishing on Zenodo, see README.md, e.g. `pixi run check-release configs/cmip7-scenariomip-1.1.0.toml`
+reserve-doi = "python -m cmip7_scenariomip_ghg_generation.cli reserve-doi"
+check-release = "python -m cmip7_scenariomip_ghg_generation.cli check-release"
+bundle = "python -m cmip7_scenariomip_ghg_generation.cli bundle"
+upload-to-zenodo = "python -m cmip7_scenariomip_ghg_generation.cli upload-to-zenodo"
 # e.g. `pixi run test-against-baseline --run my-latest-run`
 test-against-baseline = "pytest tests/test_against_baseline.py"
 
