@@ -4,11 +4,14 @@ Writing of ESGF-ready files
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable
 from functools import partial
 from pathlib import Path
 from typing import Any
 
+import cf_xarray.accessor
+import cftime
 import numpy as np
 import xarray as xr
 from attrs import evolve
@@ -20,13 +23,21 @@ from input4mips_validation.dataset.dataset import prepare_ds_and_get_frequency
 from input4mips_validation.dataset.metadata_data_producer_minimum import (
     Input4MIPsDatasetMetadataDataProducerMinimum,
 )
-from input4mips_validation.xarray_helpers import add_time_bounds
 
 from cmip7_scenariomip_ghg_generation.config import EsgfConfig
 from cmip7_scenariomip_ghg_generation.constants import VARIABLE_TO_STANDARD_NAME_RENAMING
 from cmip7_scenariomip_ghg_generation.gridded import GriddedConcentrations
 from cmip7_scenariomip_ghg_generation.input4mips_cvs_helpers import create_source_id, create_source_id_extension
 from cmip7_scenariomip_ghg_generation.references import ReferenceInfo
+from cmip7_scenariomip_ghg_generation.xarray_helpers import MONTHS_PER_YEAR
+
+# Preparing each file adds CF attributes with cf_xarray, which parses the whole CF standard-name table
+# (an XML file) on every call: about 40% of the time it takes to write a file.
+# The table doesn't change during a run and cf_xarray only reads it, so parse it only once.
+if not hasattr(cf_xarray.accessor.parse_cf_standard_name_table, "cache_info"):
+    cf_xarray.accessor.parse_cf_standard_name_table = functools.cache(  # type: ignore[assignment]
+        cf_xarray.accessor.parse_cf_standard_name_table
+    )
 
 LAST_SCENARIO_YEAR = 2100
 """Last year of the scenarios, everything after that is an extension"""
@@ -247,7 +258,7 @@ def _write_file(  # noqa: PLR0913
             standard_and_or_long_names={
                 gas: {"standard_name": VARIABLE_TO_STANDARD_NAME_RENAMING[gas], "long_name": gas},
             },
-            add_time_bounds=partial(add_time_bounds, monthly_time_bounds=not is_annual, yearly_time_bounds=is_annual),
+            add_time_bounds=partial(_add_time_bounds, is_annual=is_annual),
         ),
         metadata_minimum=metadata_minimum,
         cvs=cvs,
@@ -263,3 +274,43 @@ def _write_file(  # noqa: PLR0913
         cvs=cvs,
         non_input4mips_metadata=non_input4mips_metadata,
     ).write(out_dir)
+
+
+def _add_time_bounds(ds: xr.Dataset, is_annual: bool, output_dim_bounds: str = "bounds") -> xr.Dataset:
+    """
+    Add time bounds: from the start of each month (or year) to the start of the next
+
+    Gives the same result as `input4mips_validation.xarray_helpers.add_time_bounds`,
+    but loops over plain integers instead of xarray objects, which is about 100 times faster.
+    Like the original, it modifies `ds`.
+    """
+    variable = "time"
+    bname = f"{variable}_bounds"
+    if bname in ds.variables:
+        msg = f"Bounds variable name {bname!r} already exists!"
+        raise ValueError(msg)
+
+    years = ds[variable].dt.year.values.tolist()
+    if is_annual:
+        bounds = [(cftime.datetime(y, 1, 1), cftime.datetime(y + 1, 1, 1)) for y in years]
+    else:
+        months = ds[variable].dt.month.values.tolist()
+        if len(set(zip(years, months))) != len(years):
+            msg = "The years and months are not unique"
+            raise ValueError(msg)
+
+        bounds = [
+            (cftime.datetime(y, m, 1), cftime.datetime(y + m // MONTHS_PER_YEAR, m % MONTHS_PER_YEAR + 1, 1))
+            for y, m in zip(years, months)
+        ]
+
+    ds[bname] = xr.DataArray(
+        bounds,
+        dims=(variable, output_dim_bounds),
+        coords={variable: ds[variable], output_dim_bounds: [0, 1]},
+    ).transpose(..., output_dim_bounds)
+    ds[variable].attrs["bounds"] = bname
+    # Same encoding as time, which is very important for writing to disk
+    ds[bname].encoding = ds[variable].encoding
+
+    return ds
