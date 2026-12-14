@@ -4,10 +4,10 @@ ScenarioMIP_emissions_marker_scenarios_v0.1.xlsx
 # Zenodo bundles
 zenodo-bundles
 
-scripts-ignore
-
-# Prefect stuff
+# Local database of the old Prefect workflow (can be deleted)
 .prefect
+
+scripts-ignore
 
 # MAGICC bits and pieces
 magicc

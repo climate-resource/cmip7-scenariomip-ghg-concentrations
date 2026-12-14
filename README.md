@@ -107,117 +107,43 @@ As another example, to run a notebook server, run
 pixi run jupyter lab
 ```
 
-## Creating the files
+## Creating the files for a new release
 
-### Prefect set up
+1. Receive data from the emissions team. They should send two files,
+   which they produce with
+   [this script](https://github.com/iiasa/emissions_harmonization_historical/blob/main/scripts/extract-for-ghg-concs.py):
+    1. the emissions for each scenario,
+       except for emissions of species
+       that we derive from our inversions of sources like WMO (2022)
+       (where we use only a single concentration projection,
+       rather than having variation across scenarios)
+    1. emissions for each scenario at the fossil/biosphere level.
+       This is used for some extrapolations of latitudinal gradients.
+       It's the same data as above, just at slightly higher sectoral detail.
+1. Put the received emissions in `data/raw/input-scenarios`.
+1. Copy the configuration of the last release in `configs/` and update it:
+    - `[run] id`
+    - `[inputs.scenario_emissions]` and `[inputs.fossil_emissions]`: the new files
+    - `[scenarios]`: the markers, i.e. which model and scenario in the emissions data is each CMIP scenario
+    - `[esgf] version`: pick whatever makes sense here (we don't have strong rules about our versioning yet)
+    - `[magicc] output` and `[inputs.magicc_output]`: a new folder for the MAGICC results
+1. Register the new source IDs in the controlled vocabularies (CVs).
+   This requires updating [this file](https://github.com/PCMDI/input4MIPs_CVs/blob/main/CVs/input4MIPs_source_id.json)
+   to include source IDs of the form "CR-scenario-esgf-version".
+   In practice, simply copy the existing "CR-scenario-esgf-version"
+   entries and update their version to match the ESGF version you used above.
+   Then push this to GitHub, and set `[esgf] input4mips_cvs_source` to that commit,
+   e.g. `"gh:c75a54d0af36dbedf654ad2eeba66e9c1fbce2a2"`.
+   `generate` checks that the source IDs are registered before doing anything.
+1. Reserve the DOI and put it in `[esgf] doi`
+   (see [Publishing a release on Zenodo](#publishing-a-release-on-zenodo-as-per-current-refactoring)).
+1. Run MAGICC, then generate (see [How to run](#how-to-run-as-per-current-refactoring)).
+   To produce only some gases, list only those in `[run] gases`.
+1. Check the emissions against the inverse emissions: `pixi run check-emissions configs/<your-file>.toml`.
+1. Upload the results to NERSC for the publication team (see [Uploading to NERSC](#uploading-to-nersc)),
+   then publish on Zenodo.
 
-**Background**: If you use prefect in more than one project,
-you can get yourself in a mess.
-As a precaution, we recommend following this process in all cases,
-even if this is the only project with which you use pixi.
-
-To avoid clashes, you will likely want to make a
-[profile](https://docs.prefect.io/v3/how-to-guides/configuration/manage-settings)
-specific to this project, e.g.
-
-```sh
-pixi run prefect profile create cmip7-scenariomip-ghg-concentrations
-```
-
-Then use it with
-
-```sh
-pixi run prefect profile use cmip7-scenariomip-ghg-concentrations
-# Check with
-pixi run prefect profile ls
-```
-
-To avoid clashes with other databases,
-tell prefect to use a database specific to this project
-
-```sh
-mkdir .prefect
-pixi run prefect config set PREFECT_API_DATABASE_CONNECTION_URL='sqlite+aiosqlite:////path/to/this/repo/.prefect/prefect.db'
-# e.g.
-pixi run prefect config set PREFECT_API_DATABASE_CONNECTION_URL="sqlite+aiosqlite:///${PWD}/.prefect/prefect.db"
-# Check with
-pixi run prefect config view --show-secrets
-```
-
-If you want to run on a specific host/port for this instance,
-you can set that with
-
-```sh
-# Host
-pixi run prefect config set PREFECT_SERVER_API_HOST=<desired-host>
-# e.g.
-pixi run prefect config set PREFECT_SERVER_API_HOST="127.0.0.1"
-# Port
-pixi run prefect config set PREFECT_SERVER_API_PORT=<desired-port>
-# e.g.
-pixi run prefect config set PREFECT_SERVER_API_PORT="4201"
-```
-
-If you do this, make sure that the prefect API URL matches
-
-```sh
-pixi run prefect config set PREFECT_API_URL="http://<desired-host>:<desired-port>/api"
-# e.g.
-pixi run prefect config set PREFECT_API_URL="http://127.0.0.1:4201/api"
-```
-
-### Process
-
-#### In short
-
-1. Receive data from the emissions team
-1. Update `scripts/create-latest-set-of-concentration-files.sh`
-    - Likely you will need to update `--emissions-file`, `--run-id`, `--esgf-version` and `--input4mips-cvs-source`
-1. Commit
-1. Start your prefect server in a separate terminal, `pixi run prefect server start`
-1. Run
-1. Upload the results to NERSC for the publication team (see [Uploading to NERSC](#uploading-to-nersc)).
-
-#### In long
-
-1. Receive markers from the emissions team
-    - the markers are defined in `scripts/generate-concentration-files.py`.
-      If there are changes, make sure you update this variable.
-1. Receive emissions from the emissions team
-    - they should send two files.
-      They produce these files with the script
-      [here](https://github.com/iiasa/emissions_harmonization_historical/blob/main/scripts/extract-for-ghg-concs.py).
-      The two files are:
-        1. the emissions for each scenario,
-           except for emissions of species
-           that we derive from our inversions of sources like WMO (2022)
-           (where we use only a single concentration projection,
-           rather than having variation across scenarios)
-        1. emissions for each scenario at the fossil/biosphere level.
-           This is used for some extrapolations of latitudinal gradients.
-           It's the same data as above, just at slightly higher sectoral detail.
-1. Put the received emissions in `data/raw/input-scenarios`
-1. Update the emissions file you use for your run.
-   There are two options for how to do this:
-    1. specify this from the command line via the `--emissions-file` option
-    1. change the value of the `emissions_file` variable in `scripts/create-latest-set-of-concentration-files.sh`
-1. Run with a new run ID and ESGF version (using the command line argument `--run-id` and `--esgf-version`).
-   Pick whatever makes sense here (we don't have strong rules about our versioning yet)
-    - This will also require creating entries for the controlled vocabularies (CVs).
-      This requires updating [this file](https://github.com/PCMDI/input4MIPs_CVs/blob/main/CVs/input4MIPs_source_id.json)
-      to include source IDs of the form "CR-scenario-esgf-version".
-      In practice, simply copy the existing "CR-scenario-esgf-version"
-      entries and update their version to match the ESGF version you used above.
-      Then push this to GitHub.
-    - When you run, you will need to update the value of `--input4mips-cvs-source`.
-      You can do this either
-      via the command-line argument `--input4mips-cvs-source`
-      or just update the value in `scripts/generate-concentration-files.py`.
-      The value should be of the form `"gh:[commit-id]"`
-      e.g. `"gh:c75a54d0af36dbedf654ad2eeba66e9c1fbce2a2"`.
-1. When the run is finished, upload the results to NERSC for the publication team (see [Uploading to NERSC](#uploading-to-nersc)).
-
-#### Uploading to NERSC
+### Uploading to NERSC
 
 - raw docs are pretty good: https://docs.nersc.gov/services/scp/
 - command is something like `rsync --partial --progress -avR output-bundles/1.0.0/data/processed/esgf-ready/input4MIPs zrjn@dtn01.nersc.gov:/global/u2/z/zrjn/`
@@ -233,39 +159,6 @@ pixi run prefect config set PREFECT_API_URL="http://127.0.0.1:4201/api"
     - make all directories readable by anyone: `find /global/cfs/projectdirs/m4931/zrjn-tmp/input4MIPs/ -type d -exec chmod 755 {} \;`
     - make all files readable by anyone: `find /global/cfs/projectdirs/m4931/zrjn-tmp/input4MIPs/ -type f -exec chmod 644 {} \;`
 - message Sasha on slack with something like, "Hi, the files in `/path/to/suitable/level/dir` are ready to be published"
-
-#### Parallelisation
-
-By default, this all runs serially.
-You can add extra cores with the flags below:
-
-- `--n-workers`: the number of threaded (i.e. parallel) workers to use for submitting jobs
-    - note: this doesn't result in true parallelism. A full explanation is beyond the scope of this document
-      (but if you want to google, explore the difference between multiprocessing with threads compared to processes in python)
-- `--n-workers-multiprocessing`: the number of multiprocessing (i.e. parallel) workers to use, excluding any tasks that require running MAGICC
-- `--n-workers-multiprocessing-magicc`: the number of multiprocessing (i.e. parallel) workers to use for tasks that run MAGICC
-- `--n-workers-per-magicc-notebook`: the number of MAGICC workers to use in each MAGICC-running task.
-    - note: the total number of MAGICC workers is the product of `--n-workers-multiprocessing-magicc` and `--n-workers-per-magicc-notebook`
-
-In general, you want:
-
-- `--n-workers`: equal to the number of cores on your CPU (or more)
-- `--n-workers-multiprocessing`: equal to the number of cores on your CPU (or more)
-- `--n-workers-multiprocessing-magicc`, `--n-workers-per-magicc-notebook`: the product should be equal to equal to the number of cores on your CPU (or more)
-
-For example, for an eight core machine you might do something like
-
-```sh
-pixi run python scripts/generate-concentration-files.py --n-workers 8 --n-workers-multiprocessing 8 --n-workers-multiprocessing-magicc 2 --n-workers-per-magicc-notebook 4
-```
-
-#### Specific gases
-
-If you need/want to run only for a specific gas, you can use the `--ghg` flag as shown below.
-
-```sh
-pixi run python scripts/generate-concentration-files.py --ghg ccl4 --ghg cfc113
-```
 
 ## Development
 
@@ -325,7 +218,6 @@ In this repository, we use the following tools:
     (for more thoughts on the usefulness of Jupytext, see
     [tips and tricks: Jupytext](https://gitlab.com/znicholls/mullet-rse/-/blob/main/book/tips-and-tricks/managing-notebooks-jupytext.md))
         - this avoids nasty merge conflicts and incomprehensible diffs
-- [prefect](https://docs.prefect.io/v3/get-started) for workflow orchestration
 
 ### General background
 

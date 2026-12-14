@@ -95,32 +95,6 @@ def get_group_boundary_indexes(
     return group_boundaries
 
 
-def get_number_elements_per_group(
-    x_bounds: pint.UnitRegistry.Quantity,
-    group_bounds: pint.UnitRegistry.Quantity,
-) -> npt.NDArray[np.int_]:
-    """
-    Get the number of elements in an array for a given specification of the group bounds
-
-    Parameters
-    ----------
-    x_bounds
-        The x-bounds of the array we wish to group
-
-    group_bounds
-        The bounds of the groups we want to apply to `x_bounds`
-
-    Returns
-    -------
-    :
-        The number of elements in `x_bounds` which fall into each group
-        defined by `group_bounds`.
-    """
-    group_boundaries = get_group_boundary_indexes(x_bounds, group_bounds)
-
-    return np.diff(group_boundaries[0])
-
-
 def get_group_indexes(
     x_bounds: pint.UnitRegistry.Quantity,
     group_bounds: pint.UnitRegistry.Quantity,

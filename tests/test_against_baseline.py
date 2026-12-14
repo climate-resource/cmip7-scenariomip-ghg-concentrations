@@ -15,7 +15,8 @@ the same files must exist,
 and coordinates and metadata must be identical
 (except the attributes in `diff_tools.DEFAULT_IGNORED_ATTRS`, which change on every run).
 
-To look into a failure, use a comparison notebook in `diffs/`.
+To look into a failure, use `diffs/diff_tools.py` in a notebook
+(`compare_bundles`, then `print_verdict`, `summarise` and `plot_gas_differences`).
 """
 
 from __future__ import annotations

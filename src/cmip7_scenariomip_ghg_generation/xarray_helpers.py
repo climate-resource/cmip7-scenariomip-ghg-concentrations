@@ -267,34 +267,6 @@ def convert_time_to_year_month(
     ).unstack(time_axis)
 
 
-def get_start_of_next_month(y: int, m: int) -> cftime.datetime:
-    """
-    Get start of next month
-
-    Parameters
-    ----------
-    y
-        Year
-
-    m
-        Month
-
-    Returns
-    -------
-        Start of next month
-    """
-    if m == MONTHS_PER_YEAR:
-        m_out = 1
-        y_out = y + 1
-    else:
-        m_out = m + 1
-        y_out = y
-
-    # This may need to be refactored to allow the cftime_converter to be
-    # injected, same idea as `convert_to_time`
-    return cftime.datetime(y_out, m_out, 1)
-
-
 def calculate_cos_lat_weighted_mean_latitude_only(
     inda: xr.DataArray,
     lat_name: str = "lat",
@@ -326,29 +298,6 @@ def calculate_cos_lat_weighted_mean_latitude_only(
     weights.name = "weights"
 
     return inda.weighted(weights=weights).mean(lat_name)
-
-
-def calculate_global_mean_from_lon_mean(inda: xr.DataArray) -> xr.DataArray:
-    """
-    Calculate global-mean data from data which has already had a longitudinal mean applied.
-
-    In other words, we assume that the data is on a latitudinal grid
-    (with perhaps other non-spatial elements too).
-    We also assume that the data applies to points, rather than areas.
-    Hence we use {py:func}`calculate_cos_lat_weighted_mean_latitude_only`
-    rather than {py:func}`calculate_area_weighted_mean_latitude_only`.
-
-    Parameters
-    ----------
-    inda
-        Input data
-
-    Returns
-    -------
-    :
-        Global-mean of ``inda``.
-    """
-    return calculate_cos_lat_weighted_mean_latitude_only(inda)
 
 
 def calculate_area_weighted_mean_latitude_only(

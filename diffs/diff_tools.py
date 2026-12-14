@@ -1,7 +1,7 @@
 """
 Tools for comparing two sets of ESGF-ready GHG concentration files
 
-Used by the `compare_<a>_vs_<b>.py` notebooks in this folder.
+Used by `tests/test_against_baseline.py`, and to look into differences in a notebook.
 
 A "bundle" is either a run's output folder (`output-bundles/<run-id>`)
 or any folder that contains ESGF-ready netCDF files.
@@ -11,11 +11,9 @@ Files are paired by filename, so the folder layout inside a bundle does not matt
 
 from __future__ import annotations
 
-import json
 import re
 import warnings
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,8 +22,6 @@ import cftime
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import pooch
-import requests
 import tqdm.auto
 import xarray as xr
 
@@ -40,15 +36,6 @@ Attributes that are expected to differ and are therefore not reported as differe
 - `doi`: placeholder (`no-zenodo-token`) unless a Zenodo token is used
 - `amip`: coordinate attribute added by the ESGF publication step
 """
-
-ESGF_SEARCH_URL = "https://esgf-node.ornl.gov/esgf-1-5-bridge"
-"""ESGF search index used to find files"""
-
-ESGF_DATA_NODE = "esgf-node.ornl.gov"
-"""ESGF data node to download from (each file is also replicated on other nodes)"""
-
-ESGF_FILE_LIST_NAME = "esgf-file-list.json"
-"""Name of the file (in the mirror bundle) in which the ESGF file list is saved"""
 
 SCENARIO_ORDER = ("vl", "ln", "l", "ml", "m", "hl", "h")
 """Order in which scenarios are shown (others are appended alphabetically)"""
@@ -813,146 +800,3 @@ def plot_gas_differences(
     fig.suptitle(f"{gas}: A - B ({units}), {frequency} files")
 
     return fig
-
-
-def _esgf_records(source_id: str, search_url: str, data_node: str, page_size: int = 500) -> list[dict[str, Any]]:
-    """Get the ESGF records of all latest, non-retracted files of a source ID on one data node"""
-    session = requests.Session()
-    retry = requests.adapters.Retry(
-        total=10,
-        backoff_factor=2,
-        # The index rate-limits (429) and is sometimes overloaded (5xx)
-        status_forcelist=(429, 500, 502, 503, 504),
-        respect_retry_after_header=True,
-    )
-    session.mount("https://", requests.adapters.HTTPAdapter(max_retries=retry))
-    records: list[dict[str, Any]] = []
-    offset = 0
-    while True:
-        params = {
-            "type": "File",
-            "activity_id": "input4MIPs",
-            "source_id": source_id,
-            "data_node": data_node,
-            "replica": "false",
-            "latest": "true",
-            "limit": page_size,
-            "offset": offset,
-        }
-        # The index can be slow (minutes per query)
-        response = session.get(search_url, params=params, timeout=600)
-        response.raise_for_status()
-        body = response.json()["response"]
-        records.extend(body["docs"])
-        offset += page_size
-        if offset >= body["numFound"]:
-            break
-
-    # The index does not accept `retracted` as a filter, so drop retracted files here
-    return [r for r in records if not r.get("retracted", False)]
-
-
-def download_esgf_files(  # noqa: PLR0913
-    source_ids: Iterable[str],
-    out_bundle: Path,
-    search_url: str = ESGF_SEARCH_URL,
-    data_node: str = ESGF_DATA_NODE,
-    n_threads: int = 8,
-    refresh_file_list: bool = False,
-) -> pd.DataFrame:
-    """
-    Download (mirror) ESGF files so they have the same layout as a run's output
-
-    Files are saved under `out_bundle/data/processed/esgf-ready/input4MIPs/...`,
-    following ESGF's own folder structure.
-    Every file's sha256 checksum is checked against ESGF.
-    Files that are already present with the right checksum are not downloaded again.
-
-    Querying the ESGF index can take minutes,
-    so the list of files found is saved in `out_bundle/esgf-file-list.json`
-    and reused next time (use `refresh_file_list=True` to query again).
-
-    Parameters
-    ----------
-    source_ids
-        Source IDs to download (e.g. `["CR-vl-1-1-0", "CR-vl-ext-1-1-0"]`)
-
-    out_bundle
-        Bundle to download into
-
-    search_url
-        ESGF search index
-
-    data_node
-        ESGF data node to download from
-
-    n_threads
-        Number of downloads to run at the same time
-
-    refresh_file_list
-        Query the ESGF index again, even if a saved file list exists
-
-    Returns
-    -------
-    :
-        Number of files per source ID
-
-    Raises
-    ------
-    LookupError
-        A source ID has no files on ESGF, or a file has no HTTP download link
-    """
-    source_ids = list(source_ids)
-    out_root = out_bundle / "data" / "processed" / "esgf-ready"
-    file_list_path = out_bundle / ESGF_FILE_LIST_NAME
-
-    file_list: dict[str, list[dict[str, Any]]] = {}
-    if file_list_path.exists() and not refresh_file_list:
-        file_list = json.loads(file_list_path.read_text())
-
-    to_query = [s for s in source_ids if s not in file_list]
-    if to_query:
-        print(f"Querying ESGF for {len(to_query)} source IDs (this can take several minutes)")
-        # More parallel queries than this get rate-limited by the index
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            queried = executor.map(lambda s: _esgf_records(s, search_url=search_url, data_node=data_node), to_query)
-            file_list.update(dict(zip(to_query, queried)))
-
-        out_bundle.mkdir(parents=True, exist_ok=True)
-        file_list_path.write_text(json.dumps(file_list, indent=1))
-
-    to_get = []
-    n_files = {}
-    for source_id in source_ids:
-        records = file_list[source_id]
-        if not records:
-            msg = f"No files found on ESGF for {source_id} ({search_url}, {data_node})"
-            raise LookupError(msg)
-
-        unique = {r["title"]: r for r in records}
-        n_files[source_id] = len(unique)
-        for title, record in unique.items():
-            urls = [u.split("|")[0] for u in record["url"] if u.endswith("|HTTPServer")]
-            if not urls:
-                msg = f"No HTTP download link for {title}: {record['url']}"
-                raise LookupError(msg)
-
-            # publish_path looks like user_pub_work/input4MIPs/CMIP7/...
-            rel_path = Path(record["publish_path"][0])
-            rel_path = rel_path.relative_to(rel_path.parts[0])
-            if record["checksum_type"][0].lower() != "sha256":
-                msg = f"Unexpected checksum type for {title}: {record['checksum_type']}"
-                raise NotImplementedError(msg)
-
-            to_get.append((urls[0], f"sha256:{record['checksum'][0]}", out_root / rel_path))
-
-    def retrieve(url: str, known_hash: str, dest: Path) -> None:
-        pooch.retrieve(url, known_hash=known_hash, fname=dest.name, path=dest.parent, progressbar=False)
-
-    pooch.get_logger().setLevel("WARNING")
-    with ThreadPoolExecutor(max_workers=n_threads) as executor:
-        futures = [executor.submit(retrieve, *args) for args in to_get]
-        for future in tqdm.auto.tqdm(as_completed(futures), total=len(futures), desc="ESGF files"):
-            future.result()
-
-    return pd.Series(n_files, name="n_files").to_frame()
