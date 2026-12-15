@@ -1029,7 +1029,6 @@ class LaiKaplanInterpolator:
             x_bounds_out=x_bounds_out,
             control_points_x=control_points_x,
             control_points_y=control_points_y,
-            n_lai_kaplan=n_lai_kaplan,
             delta=delta,
         )
 
@@ -1191,7 +1190,6 @@ class LaiKaplanInterpolator:
         x_bounds_out: pint.UnitRegistry.Quantity,
         control_points_x: LaiKaplanArray,
         control_points_y: LaiKaplanArray,
-        n_lai_kaplan: int,
         delta: pint.UnitRegistry.Quantity,
     ) -> pint.UnitRegistry.Quantity:
         """
@@ -1211,9 +1209,6 @@ class LaiKaplanInterpolator:
         control_points_y
             The y-values of our control points
 
-        n_lai_kaplan
-            The Lai-Kaplan "n" value
-
         delta
             The size of each window in our Lai-Kaplan solution space
 
@@ -1222,15 +1217,6 @@ class LaiKaplanInterpolator:
         :
             y-values that correspond to our solved control points.
         """
-        gradients_at_control_points = LaiKaplanArray(
-            lai_kaplan_idx_min=1,
-            lai_kaplan_stride=1 / 2,
-            data=np.nan * np.zeros(2 * n_lai_kaplan + 1) * (control_points_y.data.u / delta.u),
-        )
-        gradients_at_control_points[:] = (
-            control_points_y[3 / 2 : n_lai_kaplan + 1 + 1] - control_points_y[1 / 2 : n_lai_kaplan + 1]  # type: ignore # mypy confused by hacky slicing
-        ) / (2 * delta)
-
         # The calculation is done on plain numbers, so everything has to be in the same units
         if not (x_bounds_out.u == control_points_x.data.u == delta.u):
             msg = (
@@ -1239,74 +1225,54 @@ class LaiKaplanInterpolator:
             )
             raise ValueError(msg)
 
-        x_bounds_out_m = x_bounds_out.m
+        x_control = control_points_x.data.m
+        y_control = control_points_y.data.m
         delta_m = delta.m
-        n_out = x_bounds_out_m.size - 1
+        # Gradient at each control point, except the first and last: gradient[j - 1] is the one at control point j
+        gradient = (y_control[2:] - y_control[:-2]) / (2 * delta_m)
 
-        # Find the Lai-Kaplan window that each output interval is in, and that window's parameters
-        # (x_i, s_i, s_i_plus_half, m_i, m_i_plus_half).
-        # This walks through the output intervals exactly like a loop over `LaiKaplanF` objects would,
-        # but with plain floats, so it is fast. The integrals are then calculated with arrays.
-        window_parameters = np.full((5, n_out), np.nan)
-        iterh = enumerate(x_bounds_out_m[:-1].tolist())
-        if self.progress_bar:
-            # # TODO: switch to optional pattern
-            # tqdman = get_optional_dependency("tqdm.auto")
-            import tqdm.auto as tqdman
-
-            iterh = tqdman.tqdm(iterh, total=n_out, desc="Calculating output values")
-
-        lai_kaplan_interval_idx = 1 / 2
-        x_i = control_points_x[lai_kaplan_interval_idx].m - (10 * delta).m
-        current_window_parameters: tuple[float, ...] = ()
-        for out_index, x_lower in iterh:
-            if x_lower >= x_i + delta_m:
-                lai_kaplan_interval_idx += 1 / 2
-
-                x_i = control_points_x[lai_kaplan_interval_idx].m
-                current_window_parameters = (
-                    x_i,
-                    control_points_y[lai_kaplan_interval_idx].m,
-                    control_points_y[lai_kaplan_interval_idx + 1 / 2].m,
-                    gradients_at_control_points[lai_kaplan_interval_idx].m,
-                    gradients_at_control_points[lai_kaplan_interval_idx + 1 / 2].m,
-                )
-
-            window_parameters[:, out_index] = current_window_parameters
-
-        x_i_m, s_i_m, s_i_plus_half_m, m_i_m, m_i_plus_half_m = window_parameters
-        x_lower_m = x_bounds_out_m[:-1]
-        x_upper_m = x_bounds_out_m[1:]
-        if (x_lower_m >= x_upper_m).any():
+        x_lower = x_bounds_out.m[:-1]
+        x_upper = x_bounds_out.m[1:]
+        if (x_lower >= x_upper).any():
             msg = f"`x_bounds_out` must be strictly increasing. {x_bounds_out=}"
             raise ValueError(msg)
 
-        # Same calculation (and order of operations) as `LaiKaplanF.calculate_integral_indefinite_unitless`,
-        # so the results are identical to evaluating each interval on its own
-        def integral_indefinite(x: np.ndarray) -> np.ndarray:
-            if ((x < x_i_m) | (x > x_i_m + delta_m)).any():
-                msg = "`x` is outside the supported domain"
-                raise ValueError(msg)
+        # Each output interval lies in one Lai-Kaplan window,
+        # which goes from control point j to control point j + 1 (a distance of delta).
+        # Use the interval's midpoint to find it, so rounding at the window edges doesn't matter.
+        j = np.searchsorted(x_control, (x_lower + x_upper) / 2, side="right") - 1
+        # The first and last control points are outside the input data (they have no gradient)
+        if (j < 1).any() or (j > x_control.size - 3).any():
+            msg = f"`x_bounds_out` must be within the input's bounds. {x_bounds_out=} {control_points_x=}"
+            raise ValueError(msg)
 
-            u = (x - x_i_m) / delta_m
+        x_i = x_control[j]
+        tolerance = 1e-9 * delta_m
+        if ((x_lower < x_i - tolerance) | (x_upper > x_i + delta_m + tolerance)).any():
+            msg = (
+                "Each output interval must lie within one Lai-Kaplan window, i.e. half an input interval. "
+            )
+            raise ValueError(msg)
+
+        # Same calculation (and order of operations) as `LaiKaplanF.calculate_integral_indefinite_unitless`,
+        # for all output bounds at once
+        def integral_indefinite(x: np.ndarray) -> np.ndarray:
+            u = (x - x_i) / delta_m
 
             return cast(
                 np.ndarray,
                 delta_m
                 * (
-                    s_i_m * HERMITE_QUARTICS[0][0](u)
-                    + delta_m * m_i_m * HERMITE_QUARTICS[1][0](u)
-                    + s_i_plus_half_m * HERMITE_QUARTICS[0][1](u)
-                    + delta_m * m_i_plus_half_m * HERMITE_QUARTICS[1][1](u)
+                    y_control[j] * HERMITE_QUARTICS[0][0](u)
+                    + delta_m * gradient[j - 1] * HERMITE_QUARTICS[1][0](u)
+                    + y_control[j + 1] * HERMITE_QUARTICS[0][1](u)
+                    + delta_m * gradient[j] * HERMITE_QUARTICS[1][1](u)
                 ),
             )
 
-        integral_m = integral_indefinite(x_upper_m) - integral_indefinite(x_lower_m)
-        y_out_m = integral_m / (x_upper_m - x_lower_m)
+        y_out_m = (integral_indefinite(x_upper) - integral_indefinite(x_lower)) / (x_upper - x_lower)
 
-        y_out = cast(pint.UnitRegistry.Quantity, y_out_m * target.u)
-
-        return y_out
+        return cast(pint.UnitRegistry.Quantity, y_out_m * target.u)
 
     def lower_bound_adjustment(
         self,
